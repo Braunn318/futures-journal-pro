@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const FJSwing = require('../app/swing.js');
+const FJSwingDelete = require('../app/swing-delete.js');
 const { loadFromSource, readRepoFile } = require('./helpers/extract');
 
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -145,7 +146,7 @@ function uiEnv(journal, { confirm = true, mcpLot = null, details = null } = {}) 
   const store = { j1: structuredClone(journal) };
   const calls = { confirms: 0, writes: 0 };
   const globals = {
-    FJSwing, journalProfiles: [{ id: 'j1', journalType: 'CFD_SWING' }], activeJournalId: 'j0',
+    FJSwing, FJSwingDelete, journalProfiles: [{ id: 'j1', journalType: 'CFD_SWING' }], activeJournalId: 'j0',
     window: { desktopAPI: {
       readJournal: async id => ({ ok: true, data: structuredClone(store[id]) }),
       writeJournal: async (id, data) => { store[id] = structuredClone(data); calls.writes++; return { ok: true }; },
@@ -215,4 +216,14 @@ test('UI: detail symbolu se hledá původním zápisem z cTraderu (US100.cash �
   assert.equal(env.calls.asked[0], 'US100.cash');
   assert.equal(FJSwing.findInstrument('US100.CASH', FJSwing.instrumentsOf(env.store.j1.settings[0].value)).lotSize, 1);
   assert.equal(env.store.j1.trades[0].volume, 0.2);
+});
+
+test('UI: smazaná pozice – otevření ani uzavření z cBota nic nezaloží a nečeká (ani s neznámým lotem)', async () => {
+  for (const instrument of ['EURUSD', 'GER40']) {
+    const { api, store, calls } = uiEnv({ trades: [], settings: [], ctraderDeleted: [{ type: 'position', id: 'ctrader-555' }] });
+    assert.equal(await api.importSwingCtraderEvent('j1', { ...OPEN, instrument }), 'done');
+    assert.equal(await api.importSwingCtraderEvent('j1', { ...CLOSE1, instrument }), 'done');
+    assert.equal(calls.writes, 0);
+    assert.deepEqual(store.j1.trades, []);
+  }
 });

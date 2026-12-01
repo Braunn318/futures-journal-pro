@@ -113,7 +113,7 @@ test('7: okamžitý P/L – pozice z cTraderu ukáže netProfit z poslední sync
   const rows = {};
   const el = id => (rows[id] = rows[id] || { innerHTML: '', style: {}, querySelectorAll: () => [] });
   const ui = loadFromSource(readRepoFile('app/swing-ui.js'),
-    ['swingLiveOf', 'renderSwingPositions', 'swingOpenPositions', 'swingRows', 'swingDerivedOf', 'swingInstruments', 'swingInstrumentOf', 'fmtLocal', 'fmtPrice', 'fmtNum', 'fmtMoney', 'swingCurrency', 'signCls', 'dirPill'], {
+    ['swingLiveOf', 'renderSwingPositions', 'wireSwingSelection', 'swingOpenPositions', 'swingRows', 'swingDerivedOf', 'swingInstruments', 'swingInstrumentOf', 'fmtLocal', 'fmtPrice', 'fmtNum', 'fmtMoney', 'swingCurrency', 'signCls', 'dirPill'], {
       FJSwing, esc: s => String(s ?? ''), settings: { swingCurrency: 'USD' }, db: { data: { trades: [imported, manual] } },
       $: el, wireSwingButtons: () => {}, swingPositionsSelected: new Set(),
       swingLivePositions: new Map([['ctrader-501', { currentPrice: 0.97841, netProfit: 6.03, pips: 28.3, at: '2026-11-05T10:00:00.000Z' }]])
@@ -133,7 +133,7 @@ test('7b: obchod skupiny limitek se dvěma pozicemi ukáže součet P/L obou poz
   const rows = {};
   const el = id => (rows[id] = rows[id] || { innerHTML: '', style: {}, querySelectorAll: () => [] });
   const ui = loadFromSource(readRepoFile('app/swing-ui.js'),
-    ['swingLiveOf', 'renderSwingPositions', 'swingOpenPositions', 'swingRows', 'swingDerivedOf', 'swingInstruments', 'swingInstrumentOf', 'fmtLocal', 'fmtPrice', 'fmtNum', 'fmtMoney', 'swingCurrency', 'signCls', 'dirPill'], {
+    ['swingLiveOf', 'renderSwingPositions', 'wireSwingSelection', 'swingOpenPositions', 'swingRows', 'swingDerivedOf', 'swingInstruments', 'swingInstrumentOf', 'fmtLocal', 'fmtPrice', 'fmtNum', 'fmtMoney', 'swingCurrency', 'signCls', 'dirPill'], {
       FJSwing, esc: s => String(s ?? ''), settings: { swingCurrency: 'USD' }, db: { data: { trades: [group] } },
       $: el, wireSwingButtons: () => {}, swingPositionsSelected: new Set(),
       swingLivePositions: new Map([['ctrader-601', { currentPrice: 0.84012, netProfit: 1.72, pips: 1.2, at: '2026-11-21T10:00:00.000Z' }], ['ctrader-602', { currentPrice: 0.84012, netProfit: 1.71, pips: 1.2, at: '2026-11-21T10:00:00.000Z' }]])

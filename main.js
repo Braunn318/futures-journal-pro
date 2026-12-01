@@ -647,7 +647,10 @@ function readJournal(id) {
     // Plánované obchody = skupiny limitek (docs/ZADANI_SWING_SLUCOVANI_PRIKAZU.md) a značka
     // jejich migrace (runOrderGroupsMigration v app/swing-ui.js).
     orderGroups: Array.isArray(parsed.orderGroups) ? parsed.orderGroups : [],
-    orderGroupsVersion: Number(parsed.orderGroupsVersion) || 0
+    orderGroupsVersion: Number(parsed.orderGroupsVersion) || 0,
+    // Pozice a limitky z cTraderu, které uživatel ve swing deníku smazal (app/swing-delete.js) –
+    // synchronizace je podle tohoto seznamu znovu nezaloží.
+    ctraderDeleted: Array.isArray(parsed.ctraderDeleted) ? parsed.ctraderDeleted : []
   };
   if (journal.journalType === undefined) delete journal.journalType;
   // Jednorázový přesun starých base64 obrázků do souborů. Proběhne při prvním

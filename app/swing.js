@@ -523,6 +523,7 @@
   // obchodů. Čistá funkce – nic nezapisuje. Pozice, ke které existuje ručně zadaný obchod
   // (findPairCandidate) a ještě není rozhodnuto (opts.decisions: positionId → id obchodu / 'NEW'),
   // se přeskočí a vrátí v `pairs` – rozhodne uživatel. Idempotentní: druhý běh nic nezmění.
+  // opts.deletedPositions (Set) = pozice, které uživatel smazal: bez obchodu se znovu nezaloží.
   function planMcpSync(trades, data, opts = {}) {
     const decisions = opts.decisions || new Map();
     const nowLocal = opts.nowLocal || berlinNowLocal();
@@ -544,6 +545,7 @@
       const pos = open.get(pid) || null;
       const legsRows = (hist.get(pid) || []).slice().sort((a, b) => String(a.closeTime).localeCompare(String(b.closeTime)));
       let idx = byPid.has(pid) ? byPid.get(pid) : -1;
+      if (idx < 0 && opts.deletedPositions && opts.deletedPositions.has(pid)) continue;
       if (idx < 0 && tooOld(pos ? pos.openTime : legsRows[0] && legsRows[0].openTime)) { out.skippedOld++; continue; }
       let t = idx >= 0 ? rows[idx] : null;
       const before = JSON.stringify(t);

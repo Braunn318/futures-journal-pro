@@ -118,6 +118,7 @@
   // cTrader (MCP); `opts.sources` = zdroje, které jsou teď opravdu načtené (cTrader
   // neodpovídá → jeho členy nijak neměnit). `opts.account` = login účtu deníku pro
   // cTrader příkazy. Idempotentní: stejný vstup podruhé → changed:false.
+  // `opts.deletedOrders` (Set) = limitky, které uživatel smazal: znovu se nepřidají.
   function planOrderGroups(groups, liveOrders, opts = {}) {
     const o = { nowIso: new Date().toISOString(), sources: ['MANUAL', 'CTRADER'], ...opts };
     const nowMs = Date.parse(o.nowIso);
@@ -155,6 +156,7 @@
         if (changed) g.updatedAt = o.nowIso;
         continue;
       }
+      if (o.deletedOrders && o.deletedOrders.has(String(order.id))) continue;
       const d = decimalsFor(o, order.symbol);
       const key = groupKeyOf(order, d);
       let g = out.find(x => isOpenGroup(x) && !x.groupManual && groupKeyOf(x, d) === key);
@@ -364,7 +366,7 @@
   // víc skupin, se nepáruje vůbec. Vrací kopie skupin.
   function linkFills(groups, trades, data, opts = {}) {
     const out = (groups || []).map(clone);
-    const cands = positionCandidates(data, opts);
+    const cands = positionCandidates(data, opts).filter(c => !(opts.deletedPositions && opts.deletedPositions.has(c.pid)));
     if (!cands.length) return { groups: out, changed: false, linked: 0 };
     const usedBy = new Map();
     for (const t of trades || []) for (const pid of pidsOfTrade(t)) usedBy.set(pid, t);

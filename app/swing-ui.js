@@ -199,7 +199,7 @@ function swingCardHTML(t,toggled){
  ].filter(Boolean).map(x=>`<span>${x}</span>`).join('');
  return `<div class="swing-card${collapsed?' collapsed':''}" data-swing-id="${esc(t.id)}">
   <div class="swing-card-head">
-   <div><button type="button" class="swing-toggle" data-swing-toggle="${esc(t.id)}" title="${collapsed?'Rozbalit detail':'Sbalit detail'}" aria-expanded="${collapsed?'false':'true'}">${collapsed?'▸':'▾'}</button>${setup?'':`<input type="checkbox" data-swing-merge-select="${esc(t.id)}" ${swingTradesSelected.has(t.id)?'checked':''} title="Vybrat ke sloučení" style="margin-right:6px">`}<b>${esc(t.symbol||'—')}</b> ${dirPill(t.direction)} ${statusPill}
+   <div><button type="button" class="swing-toggle" data-swing-toggle="${esc(t.id)}" title="${collapsed?'Rozbalit detail':'Sbalit detail'}" aria-expanded="${collapsed?'false':'true'}">${collapsed?'▸':'▾'}</button><input type="checkbox" data-swing-merge-select="${esc(t.id)}" ${swingTradesSelected.has(t.id)?'checked':''} title="Vybrat ke sloučení nebo smazání" style="margin-right:6px"><b>${esc(t.symbol||'—')}</b> ${dirPill(t.direction)} ${statusPill}
     ${missing.length?`<span class="pill incomplete-pill" title="Chybí: ${esc(missing.map(k=>FJSwing.MISSING_LABELS[k]).join(', '))}">⚠ Neúplné · ${missing.length}</span>`:''}
     ${d.volumeError?'<span class="pill loss" title="Součet objemů výstupů je větší než objem pozice">Objem výstupů &gt; objem</span>':''}
     ${t.source==='CTRADER'||String(t.positionId||'').startsWith('ctrader-')?'<span class="src-pill" title="Importováno z cTraderu">cTrader</span>':''}
@@ -256,9 +256,12 @@ function ensureSwingTradeToolbar(){
  const bar=document.createElement('div');bar.id='swingMergeBar';bar.className='swing-only';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px';
  bar.innerHTML=`<span style="display:flex;gap:6px"><button class="btn" id="swingExpandAllBtn" title="Rozbalí detail všech obchodů">▾ Rozbalit vše</button><button class="btn" id="swingCollapseAllBtn" title="Sbalí detail všech obchodů na jeden řádek">▸ Sbalit vše</button></span>
   <label class="sub" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="swingShowSetups"> Zobrazit nenaplněné setupy</label>
+  <label class="sub" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="swingTradesAll"> Vybrat vše</label>
+  <button class="btn danger" id="deleteSwingTradesBtn" disabled title="Smaže zaškrtnuté obchody a setupy z deníku">🗑️ Smazat vybrané</button>
   <span style="display:flex;gap:8px;align-items:center;flex:1 1 360px"><button class="btn" id="mergeSwingTradesBtn" disabled title="Zaškrtnuté swing obchody (i uzavřené) spojí do jednoho">🔗 Sloučit vybrané</button><span class="sub">Zaškrtni obchody, které jsou jedna pozice rozdělená na víc (např. dvě pozice na stejné ceně). Pozice se stejným vstupem se slučují automaticky (Nastavení → Swing · CFD).</span></span>`;
  $('tradeList').insertAdjacentElement('beforebegin',bar);
  $('mergeSwingTradesBtn').onclick=()=>void mergeSelectedSwingTrades();
+ $('deleteSwingTradesBtn').onclick=()=>void deleteSwingTrades([...swingTradesSelected]);
  const setAll=open=>{swingLsSet(SWING_EXPANDED_KEY,open?'1':'0');swingLsSet(SWING_TOGGLED_KEY,null);renderSwingTrades()};
  $('swingExpandAllBtn').onclick=()=>setAll(true);
  $('swingCollapseAllBtn').onclick=()=>setAll(false);
@@ -286,9 +289,22 @@ function renderSwingTrades(){
   card?.classList.toggle('collapsed',collapsed);
   b.textContent=collapsed?'▸':'▾';b.title=collapsed?'Rozbalit detail':'Sbalit detail';b.setAttribute('aria-expanded',collapsed?'false':'true');
  });
- const mb=$('mergeSwingTradesBtn');
- if(mb)mb.disabled=swingTradesSelected.size<2;
- target.querySelectorAll('[data-swing-merge-select]').forEach(cb=>cb.onchange=()=>{cb.checked?swingTradesSelected.add(cb.dataset.swingMergeSelect):swingTradesSelected.delete(cb.dataset.swingMergeSelect);if(mb)mb.disabled=swingTradesSelected.size<2});
+ wireSwingSelection(target,'swingMergeSelect',swingTradesSelected,{all:'swingTradesAll',merge:'mergeSwingTradesBtn',del:'deleteSwingTradesBtn'});
+}
+// Zaškrtávátka seznamu (Deník, Pozice, Příkazy): výběr, „Vybrat vše“ (jen zobrazené řádky)
+// a tlačítka Sloučit (od dvou) / Smazat (od jednoho).
+function wireSwingSelection(target,key,selected,ids){
+ const boxes=[...target.querySelectorAll(`[data-${key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())}]`)];
+ const all=$(ids.all);
+ const sync=()=>{
+  if($(ids.merge))$(ids.merge).disabled=selected.size<2;
+  if($(ids.del))$(ids.del).disabled=!selected.size;
+  if(all){all.disabled=!boxes.length;all.checked=boxes.length>0&&boxes.every(b=>b.checked);all.indeterminate=!all.checked&&boxes.some(b=>b.checked)}
+ };
+ const set=(b,on)=>{b.checked=on;on?selected.add(b.dataset[key]):selected.delete(b.dataset[key])};
+ boxes.forEach(b=>b.onchange=()=>{set(b,b.checked);sync()});
+ if(all)all.onchange=()=>{const on=all.checked;boxes.forEach(b=>set(b,on));sync()};
+ sync();
 }
 const SWING_MERGE_BLOCK={count:'Zaškrtni aspoň dva obchody.',setup:'Nejde sloučit: některý záznam je setup bez vstupu.',symbol:'Nejde sloučit: rozdílný symbol.',direction:'Nejde sloučit: rozdílný směr.',account:'Nejde sloučit: obchody jsou z různých účtů.',
  twoGroups:'Nejde sloučit: obchody jsou ze dvou různých plánovaných obchodů (skupin limitek).',samePosition:'Nejde sloučit: dva vybrané obchody drží stejnou pozici z cTraderu.'};
@@ -336,6 +352,7 @@ async function runSwingAutoMerge(){
    swingAutoMergeBackedUp=true;
   }
   let merged=0;
+  if(swingDeleteBusy)return {merged:0};
   await commitJournal(j=>{const r=FJSwingMerge.applyAutoMerge(j.trades||[],swingAutoMergeOpts());if(r.changed){j.trades=r.trades;merged=r.merged}});
   if(merged){await load();showToast(`Sloučeno ${merged} ${merged===1?'obchod':merged<5?'obchody':'obchodů'} se stejným vstupem do jednoho. Vrátit jde tlačítkem „Rozdělit“; záloha deníku je v safety-backups.`)}
   return {merged};
@@ -349,11 +366,79 @@ function wireSwingButtons(root){
  root.querySelectorAll('[data-swing-del]').forEach(b=>b.onclick=()=>void deleteSwing(b.dataset.swingDel));
 }
 function findSwing(id){return swingRows().find(t=>t.id===id)||null}
-async function deleteSwing(id){
- const t=findSwing(id);if(!t)return;
- if(!(await showConfirm(`Smazat swing obchod ${t.symbol||''} z ${fmtLocal(t.openedAt)}?`,{title:'Smazat obchod',ok:'Smazat'})))return;
- await commitJournal(j=>{j.trades=(j.trades||[]).filter(x=>x?.id!==id)});
+// ---------- mazání (výpočty v app/swing-delete.js, FJSwingDelete) ----------
+// Jediná cesta pro všechna mazání ve swing deníku: potvrzení → záloha → zápis → překreslení.
+// Bez zálohy se nic nesmaže. Zápis jde ve frontě importu z cBota (ten čte a píše celý deník)
+// nad daty čerstvě z disku; synchronizace a automatické sloučení mezitím nezapisují.
+let swingDeleteBusy=false;
+function swingDeleteList(rows){return rows.slice(0,10).join('\n')+(rows.length>10?`\n… a další (${rows.length-10})`:'')}
+function swingDeletedOpts(data=db?.data){const d=FJSwingDelete.deletedIds(data);return {deletedPositions:d.positions,deletedOrders:d.orders}}
+async function runSwingDelete(message,title,apply){
+ const journalId=activeJournalId;
+ if(swingDeleteBusy||!(await showConfirm(`${message}\n\nV cTraderu se nic nezavře ani nezruší. Před smazáním se uloží záloha deníku (safety-backups).`,{title,ok:'Smazat'})))return false;
+ if(swingDeleteBusy)return false;
+ swingDeleteBusy=true;
+ const checkJournal=()=>{if(activeJournalId!==journalId)throw new Error('mezitím se přepnul deník.')};
+ const run=swingImportChain.then(async()=>{
+  checkJournal();
+  const b=await window.desktopAPI?.backupJournal?.(journalId,'pred-smazanim');
+  if(!b||b.ok!==true)throw new Error('zálohu deníku nejde vytvořit'+(b?.error?' ('+b.error+')':'')+'.');
+  const fresh=await window.desktopAPI.readJournal(journalId);
+  if(!fresh?.ok)throw new Error(fresh?.error||'deník nejde načíst.');
+  checkJournal();
+  db={data:fresh.data,close(){}};
+  return commitJournal(j=>{const r=apply(j);if(r.ok)Object.assign(j,r.data);return r});
+ });
+ swingImportChain=run.catch(()=>{});
+ let res=null;
+ try{res=await run}
+ catch(e){showToast('Nic se nesmazalo: '+e.message);return false}
+ finally{swingDeleteBusy=false}
  await load();
+ renderPositionsTab();
+ if(!res?.ok){showToast(res?.block==='filled'?'Naplněnou limitku nese obchod – smaž obchod.':'Záznam už v deníku není.');return false}
+ showToast('Smazáno.');
+ return true;
+}
+async function deleteSwingTrades(ids){
+ const rows=ids.map(findSwing).filter(Boolean);
+ if(!rows.length)return false;
+ const line=t=>`${t.symbol||'—'} ${t.direction==='short'?'SHORT':'LONG'} ${fmtNum(t.volume,4)} @ ${fmtPrice(t.entryPrice,t.symbol)} · ${fmtLocal(t.openedAt)}${t.recordType==='SETUP_ONLY'?' · setup bez vstupu':FJSwing.status(t)==='OPEN'?' · otevřená':''}`;
+ const fromCt=rows.some(t=>FJSwing.tradePositionIds(t).length);
+ return runSwingDelete(`Smazat z deníku (${rows.length})?\n\n${swingDeleteList(rows.map(line))}\n\nSmaže se celý záznam i s kontextem a výsledek zmizí ze statistik.${fromCt?' Pozice se z cTraderu znovu nenačte (povolit jde v Nastavení → Instrumenty a účty → Swing · CFD).':''}${rows.some(t=>t.orderGroupId)?' Čekající limitky obchodu zůstanou v Příkazech, smazat jdou zvlášť.':''}`,
+  rows.length===1?'Smazat záznam':'Smazat vybrané',j=>FJSwingDelete.deleteTrades(j,rows.map(t=>t.id)));
+}
+async function deleteSwing(id){return deleteSwingTrades([id])}
+const SWING_ORDER_DELETE_NOTE='Limitka z cTraderu se znovu nenačte (povolit jde v Nastavení → Instrumenty a účty → Swing · CFD). Když se v cTraderu naplní, její pozice se načte jako obchod.';
+async function deleteOrderGroupsUi(groups){
+ const rows=groups.filter(Boolean);
+ if(!rows.length)return false;
+ const line=g=>`${g.symbol} ${g.direction==='short'?'SHORT':'LONG'} ${g.orderType==='STOP'?'Stop':'Limit'} @ ${fmtPrice(g.price,g.symbol)} · příkazů: ${FJOrderGroups.groupView(g).count}${g.transient?' · jiný účet':''}`;
+ return runSwingDelete(`Smazat z Příkazů (${rows.length})?\n\n${swingDeleteList(rows.map(line))}\n\nSmažou se limitky i kontext před vstupem. U částečně naplněných se smažou jen čekající limitky, obchod zůstane. ${SWING_ORDER_DELETE_NOTE}`,
+  rows.length===1?'Smazat limitky':'Smazat vybrané',j=>FJSwingDelete.deleteOrderGroups(j,rows));
+}
+async function deleteOrderMemberUi(g,orderId){
+ const m=g?.members.find(x=>x.orderId===orderId);
+ if(!m)return false;
+ return runSwingDelete(`Smazat limitku ${g.symbol} @ ${fmtPrice(m.price??g.price,g.symbol)}${m.tp!=null?' · TP '+fmtPrice(m.tp,g.symbol):''}?${g.members.length===1?'\n\nJe poslední v plánovaném obchodu – smaže se i jeho kontext před vstupem (pokud z něj nevznikl obchod).':''}\n\n${SWING_ORDER_DELETE_NOTE}`,
+  'Smazat limitku',j=>FJSwingDelete.deleteOrder(j,g,orderId));
+}
+// Nastavení → Swing · CFD: evidence smazaného, povolení nového načtení.
+function renderSwingDeleted(){
+ const box=$('swingDeletedBox');
+ if(!box)return;
+ const rows=FJSwingDelete.deletedEntries(db?.data).slice().sort((a,b)=>String(b.deletedAt||'').localeCompare(String(a.deletedAt||'')));
+ box.innerHTML=`<h3 style="margin-top:14px">Smazané z cTraderu</h3>
+  <div class="sub">Pozice a limitky, které jsi z tohoto deníku smazal – synchronizace je znovu nezaloží. Povolení nevrátí smazaný záznam ani kontext; při další synchronizaci se načte jen to, co cTrader ještě vrací. Původní data jsou v zálohách „pred-smazanim“ ve složce safety-backups.</div>
+  ${rows.length?`<div class="table-scroll" style="margin-top:8px;max-height:260px;overflow:auto"><table><thead><tr><th>Co</th><th>Záznam</th><th>Smazáno</th><th></th></tr></thead><tbody>${rows.map(e=>`<tr><td>${e.type==='position'?'Pozice':'Limitka'}</td><td>${esc(e.label||e.id)}<div class="sub">${esc(e.id)}</div></td><td>${e.deletedAt?esc(new Date(e.deletedAt).toLocaleString('cs-CZ')):'—'}</td><td><button class="btn" type="button" data-swing-restore="${esc(FJSwingDelete.keyOf(e))}">Povolit znovu načtení</button></td></tr>`).join('')}</tbody></table></div><button class="btn" type="button" id="swingRestoreAll" style="margin-top:8px">Povolit vše</button>`:'<div class="sub" style="margin-top:8px"><b>Nic smazaného.</b></div>'}`;
+ const restore=async keys=>{
+  try{await commitJournal(j=>{Object.assign(j,FJSwingDelete.restoreDeleted(j,keys).data)})}
+  catch(e){showToast('Povolení se nepodařilo uložit: '+e.message);return}
+  renderSwingDeleted();renderPendingOrders();
+  showToast('Povoleno – načte se při další synchronizaci, pokud to cTrader ještě vrací.');
+ };
+ box.querySelectorAll('[data-swing-restore]').forEach(b=>b.onclick=()=>void restore([b.dataset.swingRestore]));
+ if($('swingRestoreAll'))$('swingRestoreAll').onclick=async()=>{if(await showConfirm(`Povolit znovu načtení všech smazaných položek (${rows.length})?`,{title:'Smazané z cTraderu',ok:'Povolit vše'}))await restore(rows.map(FJSwingDelete.keyOf))};
 }
 
 // ---------- záložka Pozice/Příkazy ----------
@@ -387,7 +472,7 @@ function renderSwingPositions(){
   const days=age!=null?(Date.now()-age)/864e5:null;
   const pids=FJSwing.tradePositionIds(t);
   return `<tr>
-   <td><input type="checkbox" data-swing-select="${esc(t.id)}" ${swingPositionsSelected.has(t.id)?'checked':''} title="Vybrat ke sloučení"></td>
+   <td><input type="checkbox" data-swing-select="${esc(t.id)}" ${swingPositionsSelected.has(t.id)?'checked':''} title="Vybrat ke sloučení nebo smazání"></td>
    <td><b>${esc(t.symbol)}</b>${t.orderGroupId?` <span class="src-pill" title="Obchod z plánovaného obchodu (skupiny limitek)">z limitek${pids.length>1?' · '+pids.length+' pozice':''}</span>`:''}${t.swingSetup?`<div class="sub">${esc(t.swingSetup)}</div>`:''}</td>
    <td>${dirPill(t.direction)}</td>
    <td>${fmtLocal(t.openedAt)}<div class="sub">${days!=null?fmtNum(days,1)+' d':''}</div></td>
@@ -396,14 +481,14 @@ function renderSwingPositions(){
    <td>${fmtNum(d.remainingVolume??t.volume,4)}${(t.exits||[]).length?`<div class="sub">z ${fmtNum(t.volume,4)}</div>`:''}</td>
    <td>${t.riskAmount!=null?fmtMoney(t.riskAmount):'—'}</td>
    ${(()=>{const l=swingLiveOf(t);return l?`<td>${fmtPrice(l.currentPrice,t.symbol)}</td><td class="${signCls(l.netProfit)}"><b>${fmtMoney(l.netProfit)}</b>${l.pips!=null?`<div class="sub">${fmtNum(l.pips,1)} pipů</div>`:''}</td>`:'<td>—</td><td>—</td>'})()}
-   <td class="swing-actions"><button class="btn" data-swing-exit="${esc(t.id)}">＋ Výstup</button><button class="btn" data-swing-sl="${esc(t.id)}">Posunout SL</button><button class="btn" data-swing-edit="${esc(t.id)}">Upravit</button></td>
+   <td class="swing-actions"><button class="btn" data-swing-exit="${esc(t.id)}">＋ Výstup</button><button class="btn" data-swing-sl="${esc(t.id)}">Posunout SL</button><button class="btn" data-swing-edit="${esc(t.id)}">Upravit</button><button class="btn danger" data-swing-del="${esc(t.id)}" title="Smazat z deníku (v cTraderu se nic nezavře)">🗑️</button></td>
   </tr>`;
  }).join(''):'<tr><td colspan="11" class="sub">Žádná otevřená swing pozice. Novou otevřeš tlačítkem „＋ Otevřít pozici“.</td></tr>';
  wireSwingButtons(target);
  for(const id of [...swingPositionsSelected])if(!rows.some(t=>t.id===id))swingPositionsSelected.delete(id);
- const mb=$('mergeSwingPositionsBtn');
- if(mb){mb.disabled=swingPositionsSelected.size<2;mb.onclick=()=>void mergeSelectedSwingPositions()}
- target.querySelectorAll('[data-swing-select]').forEach(cb=>cb.onchange=()=>{cb.checked?swingPositionsSelected.add(cb.dataset.swingSelect):swingPositionsSelected.delete(cb.dataset.swingSelect);if(mb)mb.disabled=swingPositionsSelected.size<2});
+ if($('mergeSwingPositionsBtn'))$('mergeSwingPositionsBtn').onclick=()=>void mergeSelectedSwingPositions();
+ if($('deleteSwingPositionsBtn'))$('deleteSwingPositionsBtn').onclick=()=>void deleteSwingTrades([...swingPositionsSelected]);
+ wireSwingSelection(target,'swingSelect',swingPositionsSelected,{all:'swingPositionsAll',merge:'mergeSwingPositionsBtn',del:'deleteSwingPositionsBtn'});
 }
 // „Sloučit vybrané" v Pozicích: pozice, kterou automatika nespárovala se skupinou limitek
 // (vznikla jako samostatný obchod), se ručně přidá do obchodu skupiny (FJOrderGroups.mergeTradesIntoGroup).
@@ -526,6 +611,7 @@ function orderToTrade(o,filled){
 }
 async function deletePendingOrder(o){
  if(!o)return;
+ if(isSwingJournalActive()){await deleteOrderMemberUi(viewOrderGroups().find(g=>(g.members||[]).some(m=>m.orderId===o.id)),o.id);return}
  if(!(await showConfirm(`Smazat limitku ${o.symbol} @ ${fmtPrice(o.price,o.symbol)}?`,{title:'Smazat limitku',ok:'Smazat'})))return;
  await commitJournal(j=>{j.pendingOrders=(j.pendingOrders||[]).filter(x=>x?.id!==o.id);planManualOrderGroups(j)});
  renderPendingOrders();
@@ -540,7 +626,7 @@ let swingMcpAccountOk=null;
 const orderGroupsExpanded=new Set();
 const orderGroupsSelected=new Set();
 function orderGroupOpts(extra){
- return {account:settings?.ctraderMcpAccount?.login??null,decimalsOf:s=>swingInstrumentOf(s)?.priceDecimals??null,nowIso:new Date().toISOString(),...extra};
+ return {account:settings?.ctraderMcpAccount?.login??null,decimalsOf:s=>swingInstrumentOf(s)?.priceDecimals??null,nowIso:new Date().toISOString(),...swingDeletedOpts(),...extra};
 }
 function storedOrderGroups(){return Array.isArray(db?.data?.orderGroups)?db.data.orderGroups:[]}
 function mcpOrdersUsable(){return mcpSettings().enabled&&mcpState.available===true&&swingMcpAccountOk===true}
@@ -551,8 +637,8 @@ function viewOrderGroups(){
 // Limitky cTraderu, když je aktivní jiný účet: jen ukázat (seskupené), nic neukládat.
 function foreignOrderGroups(){
  if(!mcpSettings().enabled||mcpState.available!==true||swingMcpAccountOk===true)return [];
- let n=0;
- return FJOrderGroups.planOrderGroups([],mcpState.orders,orderGroupOpts({account:'?',sources:['CTRADER'],idGen:()=>'tmp_'+(++n)})).groups.map(g=>({...g,transient:true}));
+ // id podle prvního příkazu (ne pořadové) – výběr řádků tak přežije překreslení
+ return FJOrderGroups.planOrderGroups([],mcpState.orders,orderGroupOpts({account:'?',sources:['CTRADER']})).groups.map(g=>({...g,id:'tmp_'+g.id,transient:true}));
 }
 // Ruční limitky deníku → skupiny (uvnitř commitJournal, j = kopie deníku).
 function planManualOrderGroups(j){
@@ -600,7 +686,7 @@ function memberRowHTML(g,m,i,n){
   <td>${fmtPrice(m.tp,g.symbol)}</td><td>${fmtNum(m.volume,4)}</td>
   <td>${m.placedAt?fmtLocal(m.placedAt)+(m.placedAtApprox?' <span class="sub" title="Čas zadání cTrader nedává – poprvé viděno">≈</span>':''):'—'}</td>
   <td>${m.expiresAt?fmtLocal(m.expiresAt):'—'}</td>
-  <td class="swing-actions">${m.source==='MANUAL'&&m.state==='PENDING'?`<button class="btn" data-order-edit="${esc(m.orderId)}">Upravit</button><button class="btn danger" data-order-del="${esc(m.orderId)}">🗑️</button>`:''}</td></tr>`;
+  <td class="swing-actions">${m.source==='MANUAL'&&m.state==='PENDING'?`<button class="btn" data-order-edit="${esc(m.orderId)}">Upravit</button>`:''}${m.state!=='FILLED'?`<button class="btn danger" data-member-del="${esc(m.orderId)}" data-member-group="${esc(g.id)}" title="Smazat limitku z deníku (v cTraderu se nic nezruší)">🗑️</button>`:''}</td></tr>`;
 }
 function orderGroupRowHTML(g){
  const v=FJOrderGroups.groupView(g);
@@ -609,14 +695,15 @@ function orderGroupRowHTML(g){
  const vol=v.totalVolume==null?'—':(v.count>1?`<b>${fmtNum(v.totalVolume,4)}</b><div class="sub">= ${v.volumes.map(x=>fmtNum(x,4)).join(' + ')}</div>`:fmtNum(v.totalVolume,4));
  const ctx=g.transient?'':(v.contextFilled?'<span class="pill" title="Kontext před vstupem je vyplněný">✓ kontext</span>':'<span class="pill incomplete-pill" title="Kontext před vstupem chybí">kontext chybí</span>');
  const exp=orderGroupsExpanded.has(g.id);
- const actions=g.transient?'<span class="sub">jiný účet</span>':`
+ const del=`<button class="btn danger" data-group-del="${esc(g.id)}" title="Smazat z deníku${g.tradeId||v.filled?' čekající limitky (obchod zůstane)':''} – v cTraderu se nic nezruší">🗑️</button>`;
+ const actions=g.transient?`<span class="sub">jiný účet</span>${del}`:`
    <button class="btn" data-group-context="${esc(g.id)}" title="Setup, důvod vstupu, screenshoty… – přenese se do obchodu">Kontext</button>
    ${!g.tradeId?`<button class="btn" data-group-filled="${esc(g.id)}" title="Limitky skupiny se naplnily – předvyplní jeden swing obchod (uloží se až po potvrzení)">Naplněno</button>
    <button class="btn" data-group-nofill="${esc(g.id)}" title="Limitky zmizely bez naplnění – předvyplní jeden setup bez vstupu za celou skupinu">Nenaplněno</button>`:''}
    ${v.status==='GONE'?`<button class="btn" data-group-dismiss="${esc(g.id)}" title="Skrýt bez záznamu">Skrýt</button>`:''}
-   ${open&&v.count>1?`<button class="btn" data-group-split="${esc(g.id)}" title="Každá limitka jako samostatný plánovaný obchod">Rozdělit</button>`:''}`;
+   ${open&&v.count>1?`<button class="btn" data-group-split="${esc(g.id)}" title="Každá limitka jako samostatný plánovaný obchod">Rozdělit</button>`:''}${del}`;
  return `<tr class="order-group-row" data-group-id="${esc(g.id)}">
-  <td>${!g.transient&&open?`<input type="checkbox" class="order-group-select" data-group-select="${esc(g.id)}" ${orderGroupsSelected.has(g.id)?'checked':''} title="Vybrat ke sloučení">`:''}
+  <td><input type="checkbox" class="order-group-select" data-group-select="${esc(g.id)}" ${orderGroupsSelected.has(g.id)?'checked':''} title="Vybrat ke sloučení nebo smazání">
    <button class="btn" data-group-toggle="${esc(g.id)}" title="${exp?'Skrýt':'Ukázat'} jednotlivé příkazy" style="padding:0 6px">${exp?'▾':'▸'}</button>
    ${v.sources.map(s=>`<span class="src-pill">${s==='CTRADER'?'cTrader':'ručně'}</span>`).join(' ')}</td>
   <td><b>${esc(g.symbol)}</b> <span class="sub">${v.count} ${v.count===1?'příkaz':v.count<5?'příkazy':'příkazů'}</span>${g.groupManual?' <span class="sub" title="Seskupeno ručně – automatika na skupinu nesahá">ručně</span>':''}<div>${ctx} ${GROUP_STATUS_PILL[v.status]||''}${v.priceMismatch||v.slMismatch?` <span class="pill loss" title="Příkazy ve skupině mají rozdílnou ${v.priceMismatch?'cenu vstupu':''}${v.priceMismatch&&v.slMismatch?' a ':''}${v.slMismatch?'SL':''}">rozdílná ${v.priceMismatch?'cena':''}${v.priceMismatch&&v.slMismatch?' / ':''}${v.slMismatch?'SL':''}</span>`:''}</div></td>
@@ -636,6 +723,8 @@ function ensureOrderGroupToolbar(){
  b.title='Vybrané plánované obchody (zaškrtnuté řádky) spojí do jednoho';
  $('refreshOrdersBtn').insertAdjacentElement('beforebegin',b);
  b.onclick=()=>void mergeSelectedOrderGroups();
+ b.insertAdjacentHTML('beforebegin','<label class="sub swing-only" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="orderGroupsAll"> Vybrat vše</label><button class="btn danger swing-only" id="deleteOrderGroupsBtn" disabled title="Smaže zaškrtnuté limitky z deníku (v cTraderu se nic nezruší)">🗑️ Smazat vybrané</button>');
+ b.parentElement.style.flexWrap='wrap';
 }
 function renderOrderGroups(){
  const target=$('pendingOrdersRows');
@@ -645,20 +734,21 @@ function renderOrderGroups(){
  const groups=viewOrderGroups().filter(orderGroupVisible);
  const foreign=foreignOrderGroups();
  const all=[...groups,...foreign].sort((a,b)=>String(a.symbol).localeCompare(String(b.symbol))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
- for(const id of [...orderGroupsSelected])if(!groups.some(g=>g.id===id))orderGroupsSelected.delete(id);
- const mb=$('mergeOrderGroupsBtn');if(mb)mb.disabled=orderGroupsSelected.size<2;
+ for(const id of [...orderGroupsSelected])if(!all.some(g=>g.id===id))orderGroupsSelected.delete(id);
  target.innerHTML=all.length?all.map(orderGroupRowHTML).join(''):'<tr><td colspan="11" class="sub">Žádné čekající příkazy.</td></tr>';
  const byGroup=id=>all.find(g=>g.id===id);
  const manualById=id=>manualPendingOrders().find(o=>o.id===id);
  target.querySelectorAll('[data-group-toggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.groupToggle;orderGroupsExpanded.has(id)?orderGroupsExpanded.delete(id):orderGroupsExpanded.add(id);renderOrderGroups()});
- target.querySelectorAll('[data-group-select]').forEach(cb=>cb.onchange=()=>{cb.checked?orderGroupsSelected.add(cb.dataset.groupSelect):orderGroupsSelected.delete(cb.dataset.groupSelect);const m=$('mergeOrderGroupsBtn');if(m)m.disabled=orderGroupsSelected.size<2});
+ wireSwingSelection(target,'groupSelect',orderGroupsSelected,{all:'orderGroupsAll',merge:'mergeOrderGroupsBtn',del:'deleteOrderGroupsBtn'});
+ if($('deleteOrderGroupsBtn'))$('deleteOrderGroupsBtn').onclick=()=>void deleteOrderGroupsUi(all.filter(g=>orderGroupsSelected.has(g.id)));
+ target.querySelectorAll('[data-group-del]').forEach(b=>b.onclick=()=>void deleteOrderGroupsUi([byGroup(b.dataset.groupDel)]));
+ target.querySelectorAll('[data-member-del]').forEach(b=>b.onclick=()=>void deleteOrderMemberUi(byGroup(b.dataset.memberGroup),b.dataset.memberDel));
  target.querySelectorAll('[data-group-split]').forEach(b=>b.onclick=()=>void splitOrderGroupUi(b.dataset.groupSplit));
  target.querySelectorAll('[data-group-context]').forEach(b=>b.onclick=()=>void openGroupContext(byGroup(b.dataset.groupContext)));
  target.querySelectorAll('[data-group-filled]').forEach(b=>b.onclick=()=>void groupToTrade(byGroup(b.dataset.groupFilled),true));
  target.querySelectorAll('[data-group-nofill]').forEach(b=>b.onclick=()=>void groupToTrade(byGroup(b.dataset.groupNofill),false));
  target.querySelectorAll('[data-group-dismiss]').forEach(b=>b.onclick=()=>void dismissOrderGroup(byGroup(b.dataset.groupDismiss)));
  target.querySelectorAll('[data-order-edit]').forEach(b=>b.onclick=()=>openOrderModal(manualById(b.dataset.orderEdit)));
- target.querySelectorAll('[data-order-del]').forEach(b=>b.onclick=()=>void deletePendingOrder(manualById(b.dataset.orderDel)));
 }
 // Skupiny ze zobrazení uloží do deníku, pokud se liší (nové limitky ještě před synchronizací).
 async function persistViewedGroups(){
@@ -674,6 +764,7 @@ async function persistViewedGroups(){
 async function mergeSelectedOrderGroups(){
  await persistViewedGroups();
  const ids=[...orderGroupsSelected];
+ if(ids.some(id=>id.startsWith('tmp_'))){showToast('Nejde sloučit: vybrané limitky jsou z jiného účtu, než který patří tomuto deníku. Smazat jdou.');return}
  const picked=storedOrderGroups().filter(g=>ids.includes(g.id));
  if(picked.length<2){showToast('Zaškrtni aspoň dva plánované obchody.');return}
  const chk=FJOrderGroups.canMerge(picked);
@@ -915,7 +1006,7 @@ function ensureSwingModal(){
   </div>
   <div class="swing-derived sw-pos-only" id="swDerived"></div>
   <div id="swError" class="alert red" style="display:none"></div>
-  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><span class="sub" style="margin-right:auto">Ctrl+Enter uloží · Esc zavře</span><button class="btn" id="swCancel">Zrušit</button><button class="btn primary" id="swSave">Uložit</button></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button class="btn danger" id="swDelete" style="display:none" title="Smazat celý záznam z deníku">🗑️ Smazat</button><span class="sub" style="margin-right:auto">Ctrl+Enter uloží · Esc zavře</span><button class="btn" id="swCancel">Zrušit</button><button class="btn primary" id="swSave">Uložit</button></div>
  </div>`;
  document.body.appendChild(m);
  const close=()=>m.classList.remove('open');
@@ -923,6 +1014,7 @@ function ensureSwingModal(){
  m.addEventListener('click',e=>{if(e.target===m)close()});
  m.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close()}if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();void saveSwingModal()}});
  $('swSave').onclick=()=>void saveSwingModal();
+ $('swDelete').onclick=async()=>{if(await deleteSwing($('swId').value))close()};
  const add=(box,html)=>{$(box).insertAdjacentHTML('beforeend',html);wireRows();return $(box).lastElementChild};
  $('swAddExit').onclick=()=>focusRow(add('swExits',exitRowHTML(newExitDefaults())));
  $('swAddSl').onclick=()=>focusRow(add('swSlMoves',slRowHTML({at:FJSwing.berlinNowLocal()})));
@@ -990,6 +1082,7 @@ function openSwingModal(t,{focus,fromOrder,title,group}={}){
  swingDraftBase=!x.id&&t&&!group?{...x}:null;
  $('swingModalTitle').textContent=title||(x.id?(focus==='exit'?'Přidat výstup':focus==='sl'?'Posunout SL':'Upravit swing obchod'):'Otevřít pozici');
  $('swId').value=x.id||'';
+ $('swDelete').style.display=x.id&&!group?'':'none';
  $('swSymbol').value=x.symbol||'';$('swDirection').value=x.direction||'long';
  $('swOpenedAt').value=x.openedAt||FJSwing.berlinNowLocal();
  for(const [id,k] of [['swEntry','entryPrice'],['swVolume','volume'],['swSlInitial','slInitial'],['swRisk','riskAmount'],['swMae','maePips'],['swMfe','mfePips'],['swDaysAgainst','maxDaysAgainst']])$(id).value=x[k]!=null?x[k]:'';
@@ -1114,11 +1207,6 @@ async function saveSwingModal(){
 
 // ---------- Nastavení: měna a CFD instrumenty, cTrader MCP ----------
 function renderSwingSettings(){
- const anchor=$('templateList')?.closest('.card');
- if(anchor&&!$('swingSettingsCard')){
-  const c=document.createElement('div');c.className='card swing-only';c.id='swingSettingsCard';c.style.marginTop='16px';
-  anchor.insertAdjacentElement('afterend',c);
- }
  const card=$('swingSettingsCard');
  if(card){
   const list=swingInstruments();
@@ -1132,6 +1220,7 @@ function renderSwingSettings(){
     <button class="btn primary" type="button" id="swingMcpSyncNow">Synchronizovat teď</button>
    </div>
    <div class="sub" id="swingMcpAccountInfo" style="margin-top:6px"></div>
+   <div id="swingDeletedBox"></div>
    <h3 style="margin-top:14px">Slučování pozic se stejným vstupem</h3>
    <div class="sub">Víc pozic z cTraderu se stejným účtem, symbolem, směrem a vstupní cenou, otevřených krátce po sobě, je jeden obchod. Deník je sloučí sám (i uzavřené, se zálohou); sloučení jde vrátit tlačítkem „Rozdělit“ a ručně slučovat jde v Deníku (🔗 Sloučit vybrané).</div>
    <div class="swing-row" style="margin-top:8px">
@@ -1157,6 +1246,7 @@ function renderSwingSettings(){
     <div class="field"><label>Desetinná místa</label><input id="cfdNewDec" type="number" step="1" min="0" style="width:70px"></div>
     <button class="btn" type="button" id="cfdAdd">＋ Přidat</button>
    </div>`;
+  renderSwingDeleted();
   $('swingCurrencySelect').onchange=e=>void persistSettings({swingCurrency:e.target.value});
   const saveMerge=async patch=>{await persistSettings({swingMerge:{...swingMergeSettings(),...patch}});try{await runSwingAutoMerge()}catch(e){showToast('Sloučení pozic se nepodařilo: '+e.message)}};
   $('swingAutoMerge').onchange=e=>void saveMerge({autoMerge:e.target.value==='ano'});
@@ -1258,6 +1348,9 @@ async function importSwingCtraderEventNow(journalId,e){
  const data=r.data||{trades:[],settings:[]};
  data.trades=Array.isArray(data.trades)?data.trades:[];
  data.settings=Array.isArray(data.settings)?data.settings:[];
+ // smazaná pozice se znovu nezakládá (před hledáním lotu, jinak by událost čekala ve frontě)
+ const eventPid=String(e.positionId||'');
+ if(FJSwingDelete.deletedIds(data).positions.has(eventPid)&&!FJSwing.findTradeByPosition(data.trades,eventPid))return 'done';
  const symbol=FJSwing.normalizeSymbol(e.instrument);
  const lot=await swingLotSizeFor(data,symbol,String(e.instrument||'').trim());
  if(!lot){swingImportWaiting.set(symbol,(swingImportWaiting.get(symbol)||0)+1);return 'wait'}
@@ -1373,23 +1466,24 @@ async function syncSwingFromMcp({manual=false}={}){
    const stored=(Array.isArray(settings.cfdInstruments)?settings.cfdInstruments:[]).filter(x=>!added.some(a=>a.symbol===FJSwing.normalizeSymbol(x?.symbol)));
    await persistSettings({cfdInstruments:[...stored,...added]});
   }
-  const opts=()=>({lotSizeOf:(sym,pos)=>swingInstrumentOf(sym)?.lotSize||(pos&&Number(pos.lotSize)>0?Number(pos.lotSize):null)||lots.get(sym)||null,
+  // evidence smazaného vždy z dat, nad kterými se počítá (v commitJournal z jeho kopie)
+  const opts=data=>({...swingDeletedOpts(data),lotSizeOf:(sym,pos)=>swingInstrumentOf(sym)?.lotSize||(pos&&Number(pos.lotSize)>0?Number(pos.lotSize):null)||lots.get(sym)||null,
    importFrom:settings.ctraderImportFrom||'',decisions:swingPairDecisions,nowLocal:FJSwing.berlinNowLocal(),nowIso:new Date().toISOString()});
   // plánované obchody: snímky cTrader limitek (jen když je známý seznam limitek), párování
   // naplnění na pozice a jeden obchod za skupinu – před planMcpSync, aby pozice skupin
   // už měly svůj obchod (žádná otázka na spárování, žádný druhý obchod)
   const groupSources=Array.isArray(r.orders)?['MANUAL','CTRADER']:['MANUAL'];
   const groupOrders=()=>[...manualPendingOrders(),...(Array.isArray(r.orders)?mcpState.orders:[])];
-  const stageOf=data=>FJOrderGroups.syncStage(data.orderGroups||[],data.trades||[],groupOrders(),r,orderGroupOpts({sources:groupSources,lotSizeOf:sym=>opts().lotSizeOf(sym,null)}));
+  const stageOf=data=>FJOrderGroups.syncStage(data.orderGroups||[],data.trades||[],groupOrders(),r,orderGroupOpts({...swingDeletedOpts(data),sources:groupSources,lotSizeOf:sym=>opts(data).lotSizeOf(sym,null)}));
   let staged=stageOf(db.data);
-  let plan=FJSwing.planMcpSync(staged.trades,r,opts());
+  let plan=FJSwing.planMcpSync(staged.trades,r,opts(db.data));
   for(const p of plan.pairs){
    const cand=(db.data.trades||[]).find(t=>t.id===p.candidateId);
    const ok=await showConfirm(`Z cTraderu přišla pozice ${p.draft.symbol} ${p.draft.direction==='short'?'SHORT':'LONG'} otevřená ${String(p.draft.openedAt||'').replace('T',' ')}.\nV deníku je ručně zadaný obchod ${cand?.symbol||''} z ${String(cand?.openedAt||'').replace('T',' ')}, který jí nejspíš odpovídá.\n\nSpárovat = k ručnímu obchodu se doplní jen prázdná pole a výstupy z cTraderu. Založit nový = vznikne druhý obchod.`,{title:'Spárovat obchod z cTraderu',ok:'Spárovat',cancel:'Založit nový'});
    swingPairDecisions.set(p.positionId,ok?p.candidateId:'NEW');
   }
   staged=stageOf(db.data);
-  plan=FJSwing.planMcpSync(staged.trades,r,opts());
+  plan=FJSwing.planMcpSync(staged.trades,r,opts(db.data));
   const missing=[...plan.missingLot];
   for(const sym of missing)swingImportWaiting.set(sym,(swingImportWaiting.get(sym)||0)+1);
   const incomplete=r.stats&&Number(r.stats.totalTrades)>(r.history||[]).length;
@@ -1400,10 +1494,12 @@ async function syncSwingFromMcp({manual=false}={}){
     if(!b||b.ok!==true){swingMcpLast={at:new Date().toISOString(),ok:false,message:'Zálohu deníku před synchronizací nejde vytvořit – nic se nezapsalo.'};return null}
     swingSyncBackedUp=true;
    }
+   // právě se maže → zápis vynechat, dožene ho další synchronizace
+   if(swingDeleteBusy)return null;
    result=await commitJournal(j=>{
     const st=stageOf(j);
     if(st.changed)j.orderGroups=st.groups;
-    const p=FJSwing.planMcpSync(st.trades,r,opts());j.trades=p.trades;
+    const p=FJSwing.planMcpSync(st.trades,r,opts(j));j.trades=p.trades;
     return {created:p.created+st.created,updated:p.updated+st.updated};
    });
   }

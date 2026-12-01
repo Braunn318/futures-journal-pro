@@ -2,6 +2,16 @@
 
 All notable changes are logged here (one file, newest first).
 
+## 4.8.107 - 2026-12-01
+Swing · CFD – smazat jde cokoli, i po uzavřeném účtu a bez spuštěného cTraderu. Maže se jen z deníku, do cTraderu se nic neposílá. Futures deník beze změny.
+- Added: Pozice – 🗑️ u každé otevřené pozice (od 4.8.106 nešla smazat nikde), „Vybrat vše“ a „Smazat vybrané“.
+- Added: Příkazy – 🗑️ u každého plánovaného obchodu i u každé nenaplněné limitky po rozbalení: limitky z cTraderu, starého účtu, „limitky zmizely“, částečně naplněné i „jiný účet“. „Vybrat vše“ a „Smazat vybrané“. U částečně naplněných se smažou jen čekající limitky, obchod zůstane.
+- Added: Deník – „Vybrat vše“ a „Smazat vybrané“, zaškrtnout jdou i nenaplněné setupy. Formulář uloženého swing obchodu má „Smazat“ (i z Přehledu a Kalendáře).
+- Added: smazaná pozice ani limitka z cTraderu se synchronizací (MCP) ani z cBota nevrátí – evidence `ctraderDeleted` v deníku. Smazaný obchod se neobnoví ani z naplněných limitek skupiny; její čekající limitky zůstanou v Příkazech. Když se smazaná limitka v cTraderu naplní, její pozice se načte jako obchod.
+- Added: Nastavení → Instrumenty a účty → Swing · CFD → „Smazané z cTraderu“: seznam a „Povolit znovu načtení“ (jednotlivě / vše). Smazaný záznam ani kontext se tím nevrátí, načte se jen to, co cTrader ještě vrací.
+- Added: před každým mazáním záloha deníku (safety-backups, „pred-smazanim“); když se nepovede, nic se nesmaže. Soubory screenshotů se nemažou.
+- Fixed: smazaná ruční limitka ve swing deníku zůstala v Příkazech jako „limitky zmizely“.
+
 ## 4.8.106 - 2026-11-28
 Číselníky: vypnutí celého číselníku, vlastní číselníky a swing číselníky (krok 6 ZADANI_SWING_CFD). Data obchodů se nemažou ani nepřepisují.
 - Added: Nastavení → Číselníky – u každého číselníku přepínač „Používat“ (pro každý deník zvlášť). Vypnutý číselník se u obchodu nenabízí (pole ve formuláři zmizí); uložené hodnoty, statistiky i exporty zůstávají a uložení obchodu je nepřepíše. Ve swing deníku jsou intraday číselníky (Order flow, Absorpce, Trend 1m / 30m, hladiny, kontext dne, psychika …) ve výchozím stavu vypnuté, ve futures deníku swing číselníky – jen výchozí stav, ruční volba vždy vyhrává. „Skrýt vypnuté číselníky“ zkrátí seznam.
