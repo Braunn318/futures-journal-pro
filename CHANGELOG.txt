@@ -6,6 +6,7 @@ All notable changes are logged here (one file, newest first).
 - Fixed: swing – „Objem výstupů > objem“ u obchodu ze dvou pozic zavřených naráz za stejnou cenu (USDCHF 24. 11.). Uložení formuláře dávalo oběma výstupům id dealu první pozice, synchronizace pak výstup druhé pozice přidala znovu. Řádek výstupu teď nese id své nohy, párování je 1 : 1.
 - Fixed: zdvojený výstup v už uloženém deníku se při otevření swing deníku odebere sám (jen kopie se stejným obsahem jako výstup jiné pozice; nic jiného se nemaže). Před opravou záloha deníku (safety-backups, „pred-opravou-noh“).
 - Added: Deník – přepínač „☰ Kompaktní“ / „▤ Karty“: tabulka bez screenshotů a detailu, jeden řádek = jeden obchod (Vstup, Výstup = poslední výstup, Instrument, Směr, Setup, Psychika, Výsledek bez přepočtu na CZK, R). Výraznější linka mezi kalendářními dny (futures) / měsíci (swing). Klik na řádek otevře obchod, zaškrtávátka pro sloučení / mazání zůstávají. Swing nemá psychiku → „—“. Stav přepínače si pamatuje aplikace (FJ_compactList), vypnuto = Deník jako dřív.
+- Changed: kompaktní Deník – svislé linky mezi sloupci, ať je vidět, kde buňka končí.
 
 ## 4.8.107 - 2026-12-01
 Swing · CFD – smazat jde cokoli, i po uzavřeném účtu a bez spuštěného cTraderu. Maže se jen z deníku, do cTraderu se nic neposílá. Futures deník beze změny.
