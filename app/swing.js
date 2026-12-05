@@ -413,6 +413,40 @@
       && Math.abs((num(a.volume) || 0) - (num(b.volume) || 0)) < 1e-6
       && Math.abs((num(a.price) || 0) - (num(b.price) || 0)) < 1e-9;
   }
+  // Uložení formuláře: noha si drží svůj původ a id dealu. Řádek formuláře nese id své nohy
+  // (`externalId`); řádek bez id (nově přidaný / starý formulář) se páruje s původní nohou
+  // podle času, ceny a objemu. Každá původní noha se použije nejvýš jednou – dvě nohy zavřené
+  // naráz za stejnou cenu nesmí dostat stejné id (jinak synchronizace druhou přidá znovu).
+  function restoreLegIds(rows, prevExits) {
+    const prev = (Array.isArray(prevExits) ? prevExits : []).filter(x => x && x.externalId);
+    const used = new Set();
+    const take = p => { used.add(p); return p; };
+    return (rows || []).map(row => {
+      const { externalId, source, ...e } = row || {};
+      let p = externalId ? prev.find(x => !used.has(x) && x.externalId === externalId) : null;
+      if (!p) p = prev.find(x => !used.has(x) && x.closedAt === e.closedAt && num(x.price) === num(e.price)
+        && Math.abs((num(x.volume) || 0) - (num(e.volume) || 0)) < 1e-9);
+      return p ? { ...e, externalId: take(p).externalId, source: p.source } : e;
+    });
+  }
+  // Oprava dat (chyba ukládání formuláře do 4.8.107): noha, jejíž id dealu má v obchodu i jiná
+  // noha a která je obsahově shodná s nohou s JINÝM id, je kopie té druhé → odebere se.
+  // Bez takového dvojčete se nic nemaže. Idempotentní.
+  const LEG_CONTENT = ['closedAt', 'price', 'volume', 'pnl', 'swap', 'commission'];
+  function repairDuplicateLegs(trade) {
+    const exits = Array.isArray(trade && trade.exits) ? trade.exits : [];
+    const sameContent = (a, b) => LEG_CONTENT.every(k => (k === 'closedAt' ? (a[k] || null) === (b[k] || null) : num(a[k]) === num(b[k])));
+    const drop = new Set();
+    exits.forEach((e, i) => {
+      if (!e || !e.externalId) return;
+      const sharesId = exits.some((x, j) => j !== i && !drop.has(j) && x && x.externalId === e.externalId);
+      if (!sharesId) return;
+      const twin = exits.some((x, j) => j !== i && !drop.has(j) && x && x.externalId && x.externalId !== e.externalId && sameContent(x, e));
+      if (twin) drop.add(i);
+    });
+    if (!drop.size) return { trade, removed: 0 };
+    return { trade: { ...trade, exits: exits.filter((_, i) => !drop.has(i)) }, removed: drop.size };
+  }
   // Řádek get_order_history → noha. Rozdíl netProfit − (gross + swap + commission) (u FTMO
   // poplatek za převod měny P/L) jde do komise (rozhodnutí 2026-11-04) → netto nohy = netProfit.
   function legFromMcpHistory(row, lotSize) {
@@ -653,7 +687,7 @@
   return {
     journalListRows,
     tradePositionIds, isGroupTrade, isMultiPositionTrade, mergeTradeContext, findTradeByPosition,
-    swingLegRows, swingTradeRecord, planMcpSync, sameLeg, legFromMcpHistory, swingFromMcpPosition, swingFromMcpHistory, addLeg, reconcileOpenVolume, mcpActiveAccountCheck,
+    swingLegRows, swingTradeRecord, planMcpSync, sameLeg, restoreLegIds, repairDuplicateLegs, legFromMcpHistory, swingFromMcpPosition, swingFromMcpHistory, addLeg, reconcileOpenVolume, mcpActiveAccountCheck,
     IMPORT_FIELDS, swingFromCtraderEvent, mergeImported, applyCtraderClose, findPairCandidate, applyMcpPosition, dropEditedImportedFields,
     JOURNAL_TYPES, JOURNAL_TYPE_VERSION, JOURNAL_TYPE_LABELS, journalTypeOf, isSwingType, isSwingRecord,
     DEFAULT_CFD_INSTRUMENTS, ASSET_CLASSES, CURRENCIES, instrumentsOf, findInstrument, sanitizeInstrument, normalizeSymbol,

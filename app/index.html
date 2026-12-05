@@ -215,6 +215,18 @@ canvas{width:100%;height:100%}
 .trade-legs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .leg-pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(var(--tint-rgb),.06);border:1px solid var(--line)}
 .leg-pill.pos{color:var(--green);border-color:rgba(var(--green-rgb),.35)}.leg-pill.neg{color:var(--red);border-color:rgba(var(--red-rgb),.35)}.leg-pill.neutral{color:var(--yellow);border-color:rgba(var(--yellow-rgb),.35)}
+.compact-trades-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:rgba(var(--card-bg-rgb),var(--card-bg-alpha))}
+.compact-trades{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.compact-trades th{position:sticky;top:0;text-align:left;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text2);padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel2);white-space:nowrap}
+.compact-trades td{padding:5px 10px;border-top:1px solid rgba(var(--tint-rgb),.07);white-space:nowrap;vertical-align:middle}
+.compact-trades tbody tr:first-child td{border-top:0}
+.compact-trades tr.period-start td{border-top:2px solid rgba(var(--blue-rgb),.55)}
+.compact-trades tbody tr[data-compact-id]{cursor:pointer}
+.compact-trades tbody tr:hover td{background:rgba(var(--tint-rgb),.04)}
+.compact-trades .c-sel{width:24px;padding-right:0}
+.compact-trades .c-num{text-align:right}
+.compact-trades .pill{font-size:10px;padding:1px 7px}
+.compact-trades tr.c-setup td,.compact-trades tr.c-hypo td,.compact-trades tr.skip-live td{opacity:.62}
 .trade-select-wrap{display:flex;align-items:center;margin-right:4px}
 .trade-select{width:17px;height:17px;cursor:pointer}
 .template-row{display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr auto;gap:8px;align-items:center;margin-top:8px}
@@ -877,6 +889,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
         <span class="toolbar-group"><select id="filterDataCheck" title="Záznamy, které je potřeba ručně zkontrolovat: cíl nebo SL na špatné straně vstupu, „naživo bych nevzal“ v živém deníku, „vědomě vynechán“ v backtest deníku. Nic se neopravuje samo."><option value="">Bez kontroly dat</option><option value="only">Kontrola dat</option></select></span>
         <label class="toolbar-group toolbar-label" title="Zobrazit jen obchody tohoto dne">Den <input type="date" id="filterDate"></label>
         <span class="toolbar-group"><span class="include-toggles" data-include-scope="journal"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveJournal"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillJournal"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedJournal"> včetně vědomě vynechaných</label></span></span>
+        <span class="toolbar-group push-right"><button class="btn" id="compactListBtn" type="button" aria-pressed="false">☰ Kompaktní</button></span>
        </div>
        <div class="toolbar-row">
         <span class="toolbar-group"><button class="btn" id="dayContextBtn" type="button" title="Kontext a psychika dne (otevření vs value, očekávaný typ dne, zprávy, psychika před / v průběhu / po seanci) – ráno ještě před prvním obchodem, celé i na klávesnici">☀ Kontext dne</button><button class="btn" id="clearSkipLiveBtn" type="button" style="display:none" title="Živý deník: odebere chybné „naživo bych nevzal“ (i s důvodem) u všech takových záznamů aktivního deníku. Nic jiného se nemění.">Odebrat „naživo bych nevzal“</button></span>
@@ -5365,6 +5378,75 @@ function setupRowHTML(s){
   <div class="setup-actions"><button type="button" class="btn" onclick="convertSetupToTrade('${esc(s.id)}')" title="Doplnit hypotetický výstup a výsledek (co by to udělalo) – ve výchozím stavu mimo P/L a statistiky výkonu">Vyplnit jako obchod</button><button type="button" class="btn" onclick="editTrade('${esc(s.id)}')">Upravit</button><button type="button" class="btn" onclick="deleteTrade('${esc(s.id)}')">Smazat</button></div>
  </div>`;
 }
+// ---- Kompaktní zobrazení Deníku (4.8.108) ----
+// Přepínač v liště Deníku: místo karet tabulka, jeden řádek = jeden obchod, bez screenshotů
+// a detailu. Stav zobrazení (UI), ne nastavení: localStorage FJ_compactList. Vypnuto = karty
+// přesně jako dřív. Futures: linka mezi kalendářními dny, swing: mezi kalendářními měsíci.
+const COMPACT_LIST_KEY='FJ_compactList';
+function compactListOn(){try{return localStorage.getItem(COMPACT_LIST_KEY)==='1'}catch{return false}}
+function setCompactList(on){try{on?localStorage.setItem(COMPACT_LIST_KEY,'1'):localStorage.removeItem(COMPACT_LIST_KEY)}catch{}}
+function syncCompactListBtn(){
+ const b=$('compactListBtn');if(!b)return;
+ const on=compactListOn();
+ b.textContent=on?'▤ Karty':'☰ Kompaktní';
+ b.title=on?'Zpět na karty obchodů se screenshoty a detailem':'Kompaktní seznam: jeden řádek = jeden obchod, bez screenshotů a detailu';
+ b.setAttribute('aria-pressed',on?'true':'false');
+}
+function czDateShort(d){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||''));return m?`${m[3]}.${m[2]}.${m[1]}`:''}
+// rows: [{period, cls, attrs, cells:[html…]}] – `period` (den / měsíc) změněný proti předchozímu
+// řádku dá řádku výraznější horní linku. cols: [{label, cls}].
+function compactTableHTML(cols,rows){
+ let prev=null;
+ const body=rows.map(r=>{
+  const start=prev!==null&&r.period!==prev;prev=r.period;
+  return `<tr class="${[r.cls||'',start?'period-start':''].join(' ').trim()}" ${r.attrs||''}>${r.cells.map((c,i)=>`<td class="${cols[i]?.cls||''}">${c}</td>`).join('')}</tr>`;
+ }).join('');
+ return `<div class="compact-trades-wrap"><table class="compact-trades"><thead><tr>${cols.map(c=>`<th class="${c.cls||''}">${c.label}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+// Klik na řádek (mimo zaškrtávátko a tlačítka) otevře obchod k úpravě.
+function wireCompactRows(root,open){
+ root.querySelectorAll('.compact-trades tbody tr[data-compact-id]').forEach(tr=>tr.onclick=e=>{
+  if(e.target.closest('input,button,a,label'))return;
+  open(tr.dataset.compactId);
+ });
+}
+function futuresCompactHTML(groups){
+ const psychOn=tradeCardShown('psych');
+ const cols=[{label:'',cls:'c-sel'},{label:'Vstup',cls:'c-time'},{label:'Výstup',cls:'c-time'},{label:'Instrument'},{label:'Směr'},{label:'Setup'},...(psychOn?[{label:'Psychika',cls:'c-num',}]:[]),{label:'Výsledek',cls:'c-res'},{label:'R',cls:'c-num'}];
+ const rows=[];
+ for(const g of groups){
+  const items=[...g.trades.map(t=>({t,setup:false})),...(g.setups||[]).map(t=>({t,setup:true}))]
+   .sort((a,b)=>String(b.t.entryTime||'').localeCompare(String(a.t.entryTime||'')));
+  for(const {t,setup} of items){
+   const own=!t.journalId||t.journalId===activeJournalId;
+   const sm=sideMeta(t.side);
+   const setupLabel=t.setupCode?esc(FJTaxonomy.labelOf('SETUP',t.setupCode)):'—';
+   const ps=['psychBefore','psychDuring','psychAfter'].map(k=>t[k]!=null&&t[k]!==''?esc(t[k]):'–');
+   const psych=ps.every(x=>x==='–')?'—':`<span title="Psychika před vstupem · v průběhu · po výstupu (1–8)">${ps.join(' · ')}</span>`;
+   let res='—',r='—',cls='';
+   if(setup){res=`<span class="pill hypo-pill" title="Setup bez vstupu – nevstupuje do P/L">setup · ${esc(FJTaxonomy.labelOf('FILL_STATUS',t.fillStatus))}</span>`;cls='c-setup'}
+   else{
+    const m=resultMeta(t.result),pnl=signed(t,'pnl');
+    const pts=Math.round(tradePointsTotal(t)*100)/100;
+    res=`<span class="pill ${m.cls}">${m.label}</span> <span class="${m.moneyCls}">${t.result==='breakeven'?'±':m.sign}${pts} b · ${pnl>0?'+':''}${money(pnl)}</span>`;
+    // Uložené R je magnituda (jako body) – znaménko nese výsledek obchodu.
+    if(t.rMultiple!=null&&t.rMultiple!==''){const rv=Math.abs(Number(t.rMultiple)).toFixed(2);r=`<b class="${m.moneyCls}">${t.result==='breakeven'?'±':m.sign}${rv}</b>`}
+    if(isSkipLive(t))cls='skip-live';else if(hypotheticalGroup(t))cls='c-hypo';
+   }
+   rows.push({period:g.date,cls,attrs:own?`data-compact-id="${esc(t.id)}"`:'',cells:[
+    own&&!setup?`<input type="checkbox" class="trade-select" data-id="${esc(t.id)}" title="Vybrat ke sloučení">`:'',
+    `${czDateShort(g.date)} ${esc(t.entryTime||'')}`,
+    setup?'—':esc(t.exitTime||'—'),
+    `<b>${esc(t.instrument||'—')}</b>${t.journalName?` <span class="sub">${esc(t.journalName)}</span>`:''}`,
+    sm?`<span class="pill side-pill ${sm.cls}">${sm.label}</span>`:'—',
+    setupLabel,
+    ...(psychOn?[psych]:[]),
+    res,r]});
+  }
+ }
+ if(!rows.length)return '<div class="card sub">Zatím zde nejsou žádné obchody.</div>';
+ return compactTableHTML(cols,rows);
+}
 function dayGroupHTML(date,dayTrades,daySetups=[]){
  const note=getDayNote(date);
  const kpi=dayKpis(dayTrades);
@@ -5569,7 +5651,13 @@ function renderTrades(){
   });
   groups.sort((a,b)=>b.date.localeCompare(a.date));
  }
+ if(typeof syncCompactListBtn==='function')syncCompactListBtn();
  if(!groups.length){$('tradeList').innerHTML='<div class="card sub">Zatím zde nejsou žádné obchody.</div>';return}
+ if(typeof compactListOn==='function'&&compactListOn()){
+  $('tradeList').innerHTML=futuresCompactHTML(groups.filter(g=>g.trades.length||(g.setups||[]).length));
+  wireCompactRows($('tradeList'),id=>editTrade(id));
+  return;
+ }
  $('tradeList').innerHTML=groups.map(g=>dayGroupHTML(g.date,g.trades,g.setups||[])).join('');
 }
 let calendarAllTrades=null;
@@ -7398,6 +7486,8 @@ function closeMergeModal(){pendingMergeTrades=[];$('mergeTradeModal').classList.
 $('closeMergeModal').onclick=closeMergeModal;
 $('cancelMergeTrade').onclick=closeMergeModal;
 $('mergeTradeModal').onclick=e=>{if(e.target===$('mergeTradeModal'))closeMergeModal()};
+$('compactListBtn').onclick=()=>{setCompactList(!compactListOn());syncCompactListBtn();renderTrades()};
+syncCompactListBtn();
 $('mergeSelected').onclick=()=>{
  const ids=[...document.querySelectorAll('#tradeList .trade-select:checked')].map(cb=>cb.dataset.id);
  if(ids.length<2){showToast('Zaškrtni alespoň dva obchody, které chceš sloučit.');return}
@@ -10336,6 +10426,8 @@ async function startJournalApplication(){
   try{await runJournalTypeMigration()}catch(e){showToast('Zápis typu deníku se nepodařil: '+e.message)}
   // Skupiny limitek (swing – slučování příkazů): záloha → zápis → značka, jen swing deník.
   try{if(typeof runOrderGroupsMigration==='function'){const r=await runOrderGroupsMigration();if(r?.created)showToast(`Čekající limitky seskupeny do ${r.created} plánovaných obchodů. Záloha deníku je v safety-backups.`)}}catch(e){showToast('Seskupení limitek se nepodařilo: '+e.message)}
+  // Swing: oprava zdvojených výstupů (chyba ukládání do 4.8.107) – jen když je co opravit, se zálohou.
+  try{if(typeof runSwingLegRepairMigration==='function'){const r=await runSwingLegRepairMigration();if(r?.removed)showToast(`Opraveno: odebráno ${r.removed} ${r.removed===1?'zdvojený výstup':r.removed<5?'zdvojené výstupy':'zdvojených výstupů'} u swing obchodů. Záloha deníku je v safety-backups.`)}}catch(e){showToast('Oprava zdvojených výstupů se nepodařila: '+e.message)}
   // Swing: pozice se stejným vstupem → jeden obchod (vypínatelné, se zálohou, vratné „Rozdělit“).
   try{if(typeof runSwingAutoMerge==='function')await runSwingAutoMerge()}catch(e){showToast('Sloučení pozic se stejným vstupem se nepodařilo: '+e.message)}
   // VWAP v Hladinách na tick – selhání nic neshodí, zkusí se při dalším otevření.

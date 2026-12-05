@@ -280,6 +280,13 @@ function renderSwingTrades(){
  const toggled=swingCardsToggled();
  const ids=new Set(swingRows().map(t=>String(t.id)));
  if([...toggled].some(id=>!ids.has(id))){for(const id of [...toggled])if(!ids.has(id))toggled.delete(id);saveSwingCardsToggled(toggled)}
+ if(typeof syncCompactListBtn==='function')syncCompactListBtn();
+ if(rows.length&&typeof compactListOn==='function'&&compactListOn()){
+  target.innerHTML=swingCompactHTML(rows);
+  wireCompactRows(target,id=>openSwingModal(findSwing(id)));
+  wireSwingSelection(target,'swingMergeSelect',swingTradesSelected,{all:'swingTradesAll',merge:'mergeSwingTradesBtn',del:'deleteSwingTradesBtn'});
+  return;
+ }
  target.innerHTML=rows.length?rows.map(t=>swingCardHTML(t,toggled)).join(''):'<div class="empty">Zatím žádný uzavřený swing obchod. Otevřené pozice a limitky jsou v Pozice/Příkazy.</div>';
  wireSwingButtons(target);
  target.querySelectorAll('[data-swing-toggle]').forEach(b=>b.onclick=()=>{
@@ -290,6 +297,29 @@ function renderSwingTrades(){
   b.textContent=collapsed?'▸':'▾';b.title=collapsed?'Rozbalit detail':'Sbalit detail';b.setAttribute('aria-expanded',collapsed?'false':'true');
  });
  wireSwingSelection(target,'swingMergeSelect',swingTradesSelected,{all:'swingTradesAll',merge:'mergeSwingTradesBtn',del:'deleteSwingTradesBtn'});
+}
+// Kompaktní Deník swing deníku (přepínač v liště, compactTableHTML v index.html): řádek = obchod,
+// výraznější linka mezi kalendářními měsíci (podle otevření). Psychiku swing nemá → „—“.
+function swingCompactHTML(rows){
+ const cols=[{label:'',cls:'c-sel'},{label:'Vstup',cls:'c-time'},{label:'Výstup',cls:'c-time'},{label:'Instrument'},{label:'Směr'},{label:'Setup'},{label:'Psychika',cls:'c-num'},{label:'Výsledek',cls:'c-res'},{label:'R',cls:'c-num'}];
+ return compactTableHTML(cols,rows.map(t=>{
+  const d=swingDerivedOf(t),setup=t.recordType==='SETUP_ONLY';
+  const missing=FJSwing.swingMissing(t);
+  const warn=[missing.length?`<span class="pill incomplete-pill" title="Chybí: ${esc(missing.map(k=>FJSwing.MISSING_LABELS[k]).join(', '))}">⚠</span>`:'',
+   d.volumeError?'<span class="pill loss" title="Součet objemů výstupů je větší než objem pozice">objem!</span>':''].filter(Boolean).join(' ');
+  const res=setup?'<span class="pill hypo-pill">setup · nenaplněno</span>'
+   :((t.exits||[]).length?`<b class="${signCls(d.pnlNetTotal)}">${fmtMoney(d.pnlNetTotal)}</b>`:'—');
+  return {period:String(t.openedAt||'').slice(0,7),cls:setup?'c-setup':'',attrs:`data-compact-id="${esc(t.id)}"`,cells:[
+   `<input type="checkbox" data-swing-merge-select="${esc(t.id)}" ${swingTradesSelected.has(t.id)?'checked':''} title="Vybrat ke sloučení nebo smazání">`,
+   fmtLocal(t.openedAt),
+   setup?'—':fmtLocal(d.closedAt),
+   `<b>${esc(t.symbol||'—')}</b>${warn?' '+warn:''}`,
+   dirPill(t.direction),
+   t.swingSetup?esc(t.swingSetup):'—',
+   '—',
+   res,
+   d.rPrice!=null?`<b class="${signCls(d.rPrice)}">${Number(d.rPrice).toFixed(2)}</b>`:'—']};
+ }));
 }
 // Zaškrtávátka seznamu (Deník, Pozice, Příkazy): výběr, „Vybrat vše“ (jen zobrazené řádky)
 // a tlačítka Sloučit (od dvou) / Smazat (od jednoho).
@@ -664,6 +694,23 @@ async function runOrderGroupsMigration(){
  });
  return {created:m.created};
 }
+// Jednorázová oprava zdvojených nohou (chyba ukládání formuláře do 4.8.107: dvě nohy zavřené
+// naráz za stejnou cenu dostaly stejné id dealu a synchronizace pak jednu přidala znovu →
+// „Objem výstupů > objem“). Běží při každém otevření swing deníku, ale zapisuje jen když najde
+// kopii (kopie může vzniknout i až další synchronizací): záloha → zápis nad daty z disku.
+async function runSwingLegRepairMigration(){
+ if(!isSwingJournalActive())return {skipped:true};
+ const data=await ensureActiveJournalData();
+ const count=rows=>(rows||[]).filter(t=>t&&t.kind==='SWING').reduce((n,t)=>n+FJSwing.repairDuplicateLegs(t).removed,0);
+ if(!count(data.trades))return {removed:0};
+ const r=await window.desktopAPI?.backupJournal?.(activeJournalId,'pred-opravou-noh');
+ if(!r||r.ok!==true)throw new Error(r?.error||'Zálohu deníku před opravou výstupů nelze vytvořit.');
+ let removed=0;
+ await commitJournal(j=>{
+  j.trades=(j.trades||[]).map(t=>{if(!t||t.kind!=='SWING')return t;const x=FJSwing.repairDuplicateLegs(t);removed+=x.removed;return x.removed?{...x.trade,updatedAt:new Date().toISOString()}:t});
+ });
+ return {removed};
+}
 const GROUP_STATUS_PILL={
  PENDING:'',
  PARTIAL:'<span class="pill be" title="Část limitek se naplnila – obchod je v Deníku, zbytek dál čeká">částečně naplněno</span>',
@@ -940,7 +987,7 @@ function ensureSymbolList(){
 }
 const reasonOptions=(list,labels,val)=>['',...list].map(k=>`<option value="${k}" ${k===(val||'')?'selected':''}>${k?esc(labels[k]):'—'}</option>`).join('');
 function exitRowHTML(e={}){
- return `<div class="swing-row" data-row="exit">
+ return `<div class="swing-row" data-row="exit"${e.externalId?` data-external-id="${esc(e.externalId)}"`:''}${e.source?` data-source="${esc(e.source)}"`:''}>
   <div class="field"><label>Uzavřeno</label><input type="datetime-local" data-k="closedAt" value="${esc(e.closedAt||'')}"></div>
   <div class="field"><label>Cena</label><input type="number" step="any" data-k="price" value="${e.price??''}" style="width:110px"></div>
   <div class="field"><label>Objem</label><input type="number" step="any" min="0" data-k="volume" value="${e.volume??''}" style="width:90px"></div>
@@ -1119,9 +1166,11 @@ function readRows(box,keys){
 function readSwingForm(){
  const id=$('swId').value;
  const existing=id?findSwing(id):null;
+ const exitRowEls=[...$('swExits').querySelectorAll('.swing-row')];
  const exits=readRows('swExits',['closedAt','price','volume','reason','pnl','swap','commission'])
+  .map((e,i)=>({...e,externalId:exitRowEls[i]?.dataset.externalId||null,source:exitRowEls[i]?.dataset.source||null}))
   .filter(e=>e.closedAt||e.price||e.volume||e.pnl)
-  .map(e=>({closedAt:e.closedAt||null,price:numOrNull(e.price),volume:numOrNull(e.volume),reason:FJSwing.EXIT_REASONS.includes(e.reason)?e.reason:null,pnl:numOrNull(e.pnl),swap:numOrNull(e.swap),commission:numOrNull(e.commission)}));
+  .map(e=>({closedAt:e.closedAt||null,price:numOrNull(e.price),volume:numOrNull(e.volume),reason:FJSwing.EXIT_REASONS.includes(e.reason)?e.reason:null,pnl:numOrNull(e.pnl),swap:numOrNull(e.swap),commission:numOrNull(e.commission),externalId:e.externalId,source:e.source}));
  const prevMoves=existing?.slMoves||[];
  const slMoves=readRows('swSlMoves',['at','price','reason']).filter(m=>m.price!=='')
   .map(m=>{const prev=prevMoves.find(p=>p.at===m.at&&Number(p.price)===Number(m.price));return {at:m.at||null,price:numOrNull(m.price),reason:FJSwing.SL_MOVE_REASONS.includes(m.reason)?m.reason:null,...(prev?.timeApprox?{timeApprox:true}:{})}});
@@ -1141,9 +1190,8 @@ function readSwingForm(){
  if(!out.customContext||!Object.keys(out.customContext).length)delete out.customContext;
  if(recordType){out.recordType='SETUP_ONLY';out.fillStatus=out.fillStatus||'NO_FILL'}else{delete out.recordType;if(out.fillStatus==='NO_FILL')delete out.fillStatus}
  out.date=FJSwing.swingListDate(out);
- // nohy z cTraderu si drží svůj původ a id dealu (formulář je nemá)
- const prevExits=existing?.exits||[];
- out.exits=out.exits.map(e=>{const p=prevExits.find(x=>x.externalId&&x.closedAt===e.closedAt&&Number(x.price)===Number(e.price));return p?{...e,externalId:p.externalId,source:p.source}:e});
+ // nohy z cTraderu si drží svůj původ a id dealu (řádek formuláře nese id své nohy; párování 1 : 1)
+ out.exits=FJSwing.restoreLegIds(out.exits,existing?.exits||[]);
  // kontext zděděný ze skupiny limitek: změna kontextu po naplnění se označí (contextEditedAfterFill)
  const marked=FJOrderGroups.markContextEdit(existing||swingDraftBase,out);
  return existing?FJSwing.dropEditedImportedFields(existing,marked):marked;
