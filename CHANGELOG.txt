@@ -7,6 +7,15 @@ All notable changes are logged here (one file, newest first).
 - Fixed: zdvojený výstup v už uloženém deníku se při otevření swing deníku odebere sám (jen kopie se stejným obsahem jako výstup jiné pozice; nic jiného se nemaže). Před opravou záloha deníku (safety-backups, „pred-opravou-noh“).
 - Added: Deník – přepínač „☰ Kompaktní“ / „▤ Karty“: tabulka bez screenshotů a detailu, jeden řádek = jeden obchod (Vstup, Výstup = poslední výstup, Instrument, Směr, Setup, Psychika, Výsledek bez přepočtu na CZK, R). Výraznější linka mezi kalendářními dny (futures) / měsíci (swing). Klik na řádek otevře obchod, zaškrtávátka pro sloučení / mazání zůstávají. Swing nemá psychiku → „—“. Stav přepínače si pamatuje aplikace (FJ_compactList), vypnuto = Deník jako dřív.
 - Changed: kompaktní Deník – svislé linky mezi sloupci, ať je vidět, kde buňka končí.
+- Changed: okno „☀ Kontext dne“ (Deník i klik na den v Kalendáři) je přes celou obrazovku a má pod volbami Komentář, Náhled a Poznámky dne (stejná data jako blok dne v Deníku) + tlačítka 💾 Uložit a Zavřít. Rozepsaný text se uloží i při zavření (Esc, ✕, klik mimo) a při změně data – nic se neztratí.
+- Changed: lišta Deníku uspořádaná do řádků Filtry · Započítat · Akce (Kontext dne, Přidat den, Sloučit vybrané, vpravo Kompaktní). „＋ Přidat obchod“ (zvýrazněné) a „＋ Setup bez vstupu“ jsou vpravo pod lištou místo v horní liště; v Kalendáři má „＋ Přidat obchod“ vlastní tlačítko v liště.
+- Removed: z lišty Deníku „⬇ Import z NT8“ (dál v Nastavení → Připojení a zdroje dat) a „Tisk / PDF“ (Reporty si Tisk / PDF nechávají).
+- Changed: „Export CSV“ Deníku se přesunul do Nastavení → Data a zálohy → Exporty („📄 Export Deníku do CSV“, soubor beze změny).
+- Fixed: oprava zdvojených výstupů přenese ručně zadaný důvod výstupu z odebrané kopie na zachovanou nohu (dřív se ztratil).
+- Fixed: uložení swing formuláře – ručně přidaný řádek výstupu se stejným časem, cenou a objemem už nesebere id dealu importovanému řádku.
+- Fixed: oprava zdvojených výstupů běží i po každé synchronizaci z cTraderu (MCP i cBot), ne jen při spuštění; zapisuje ve frontě importu nad daty z disku (žádná kolize s importem nebo mazáním), záloha jednou za běh.
+- Fixed: kompaktní Deník – sloupec R ukáže „—“ místo „NaN“ u nečíselné hodnoty R.
+- Fixed: změna Break Even (zapnutí, práh, vypnutí, i „Obnovit výchozí“) přepočítá výsledek TARGET / STOP LOSS / BREAK EVEN i u starších obchodů aktivního deníku (obchod i jednotlivé cíle) z čisté částky. Dřív platilo nové nastavení jen pro nové obchody. Popisky cílů (TP1 / BE) se nemění, swing beze změny. Před přepočtem záloha deníku (safety-backups, „pred-prepoctem-be“).
 
 ## 4.8.107 - 2026-12-01
 Swing · CFD – smazat jde cokoli, i po uzavřeném účtu a bez spuštěného cTraderu. Maže se jen z deníku, do cTraderu se nic neposílá. Futures deník beze změny.

@@ -86,7 +86,8 @@
     ['🔌 Integrace (celá sekce)', 'Připojení a zdroje dat'],
     ['Integrace → Přiřazení účtů', 'Instrumenty a účty → Přiřazení účtů k deníkům'],
     ['Obecné → Kalendář zpráv', 'Připojení a zdroje dat → Kalendář zpráv'],
-    ['Obecné → Aktualizace aplikace', 'Aplikace → Aktualizace']
+    ['Obecné → Aktualizace aplikace', 'Aplikace → Aktualizace'],
+    ['Deník → Export CSV', 'Data a zálohy → Exporty']
   ]);
 
   // Položky. `old` = kde to bylo před novým uspořádáním (hledání najde i podle
@@ -172,6 +173,7 @@
     { id: 'backupJournal', group: 'backup', name: 'Záloha aktivního deníku (JSON)', desc: 'Stáhnout a nahrát zálohu jednoho deníku.', old: 'Data a zálohy → Záloha a obnova', scope: 'journal', ids: ['exportJson', 'importJson'] },
     { id: 'dangerZone', group: 'backup', advanced: true, name: 'Smazat data deníku · Kompletní reset', desc: 'Nevratné akce.', old: 'Data a zálohy → Záloha a obnova', ids: ['clearAll', 'factoryReset'] },
     { id: 'aiExport', group: 'aiExport', name: 'Export pro Backtest Lab a AI', desc: 'Odlehčená kopie deníků pro Backtest Lab a Claude Cowork.', old: 'Data a zálohy → Export pro AI analýzu', ids: ['aiExportInfo', 'regenerateAiExports'] },
+    { id: 'journalCsv', group: 'aiExport', scope: 'journal', name: 'Export Deníku do CSV', desc: 'Tabulka obchodů aktivního deníku pro Excel.', old: 'Deník → lišta → Export CSV', ids: ['exportCsv'] },
     { id: 'csvColumns', group: 'aiExport', name: 'Nové sloupce v CSV', desc: 'Signální svíčka, objem a zdroj hladin na konec CSV (vyžaduje Data z NinjaTraderu).', old: P + ' → Data trhu', ids: ['exportFeatures'] },
     { id: 'recalcCommission', group: 'tools', name: 'Přepočítat komisi u uložených obchodů', desc: 'Podle šablon instrumentů v aktivním deníku.', old: 'Šablony', ids: ['recalcCommissionBtn'] },
     { id: 'backfillSide', group: 'tools', name: 'Doplnit směr u starších obchodů', desc: 'Long / Short podle cen a výsledku.', old: 'Šablony', ids: ['backfillSideBtn', 'backfillSideReport'] },

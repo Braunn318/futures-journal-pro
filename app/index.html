@@ -142,6 +142,7 @@ canvas{width:100%;height:100%}
 .toolbar .field label{font-size:12px;margin-bottom:4px}
 .toolbar .field input,.toolbar .field select{width:auto;padding:5px 9px;font-size:12.5px;border-radius:8px;height:30px;line-height:1.2}
 .toolbar .include-toggles{flex-basis:100%}
+.toolbar [data-toolbar-row="include"] .include-toggles{flex-basis:auto}
 .toolbar-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
 .toolbar-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
 .toolbar-group.push-right{margin-left:auto}
@@ -151,6 +152,12 @@ canvas{width:100%;height:100%}
 .toolbar-label{color:var(--muted);font-size:12px;gap:5px}
 .toolbar .skip-live-toggle{font-size:12px}
 .toolbar-hint{font-size:12px;margin:0 0 10px}
+.toolbar-caption{color:var(--muted);font-size:12px;font-weight:600}
+.journal-addbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px}
+.journal-addbar .toolbar-hint{margin:0;flex:1 1 320px}
+body.swing-journal #journal .toolbar-stacked{flex-direction:row;flex-wrap:wrap;align-items:center}
+body.swing-journal #journal [data-toolbar-row="actions"]{flex:1 1 auto}
+.journal-addbar-actions{display:inline-flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .trade-list{display:grid;gap:14px}.trade{display:grid;grid-template-columns:1.2fr .8fr 1fr auto;gap:16px;align-items:center}
 .trade .title{font-size:18px;font-weight:800}.trade .meta{color:var(--muted);font-size:13px;margin-top:5px}.pill{display:inline-block;padding:5px 9px;border-radius:999px;font-weight:800;font-size:12px}
 .pill.win{background:rgba(var(--green-rgb),.15);color:var(--green)}.pill.loss{background:rgba(var(--red-rgb),.15);color:var(--red)}.pill.be{background:rgba(var(--yellow-rgb),.18);color:var(--yellow)}
@@ -215,6 +222,16 @@ canvas{width:100%;height:100%}
 .trade-legs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .leg-pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(var(--tint-rgb),.06);border:1px solid var(--line)}
 .leg-pill.pos{color:var(--green);border-color:rgba(var(--green-rgb),.35)}.leg-pill.neg{color:var(--red);border-color:rgba(var(--red-rgb),.35)}.leg-pill.neutral{color:var(--yellow);border-color:rgba(var(--yellow-rgb),.35)}
+.modalbox.day-context-full{width:min(1400px,100%);height:92vh;max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+.day-context-full .day-context-body{flex:1 1 auto;overflow:auto;padding-right:4px}
+.day-context-notes{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.day-context-notes h3{margin:0 0 10px;font-size:15px}
+.day-context-notes .field{margin-bottom:10px}
+.day-context-notes input[type=text]{width:100%}
+.day-context-notes-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.day-context-notes textarea{width:100%;min-height:220px;resize:vertical}
+@media (max-width:900px){.day-context-notes-cols{grid-template-columns:1fr}}
+.day-context-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:12px;margin-top:8px;border-top:1px solid var(--line)}
 .compact-trades-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:rgba(var(--card-bg-rgb),var(--card-bg-alpha))}
 .compact-trades{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .compact-trades th{position:sticky;top:0;text-align:left;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text2);padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel2);white-space:nowrap}
@@ -648,8 +665,6 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 <div class="topbar">
       <div><h1 id="pageTitle">Přehled účtu</h1><div class="sub">Obchodní deník pro futures</div></div>
       <div class="topbar-actions">
-        <button class="btn primary" id="addTradeBtn" style="display:none">＋ Přidat obchod</button>
-        <button class="btn" id="addSetupBtn" style="display:none" title="Setup, který byl, ale nedošlo k exekuci – do P/L nevstupuje; do fill rate jen stav „nenaplněno“">＋ Setup bez vstupu</button>
         <button class="btn" id="distanceUnitBtn" type="button" data-distance-unit-btn>📏 Ticky</button>
         <button class="btn" id="newsCalendarBtn" type="button" title="Otevře kalendář makro zpráv v prohlížeči (adresa jde změnit v Nastavení → Připojení a zdroje dat → Kalendář zpráv)">📰 Kalendář zpráv</button>
       </div>
@@ -880,7 +895,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 
     <section id="journal" class="section">
       <div class="toolbar toolbar-stacked">
-       <div class="toolbar-row">
+       <div class="toolbar-row" data-toolbar-row="filters">
         <span class="toolbar-group">
         <input id="search" placeholder="Hledat instrument nebo komentář">
         <select id="filterResult"><option value="">Všechny výsledky</option><option value="target">Target</option><option value="breakeven">Break Even</option><option value="stoploss">Stop Loss</option></select>
@@ -890,17 +905,21 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
         </span>
         <span class="toolbar-group"><select id="filterDataCheck" title="Záznamy, které je potřeba ručně zkontrolovat: cíl nebo SL na špatné straně vstupu, „naživo bych nevzal“ v živém deníku, „vědomě vynechán“ v backtest deníku. Nic se neopravuje samo."><option value="">Bez kontroly dat</option><option value="only">Kontrola dat</option></select></span>
         <label class="toolbar-group toolbar-label" title="Zobrazit jen obchody tohoto dne">Den <input type="date" id="filterDate"></label>
-        <span class="toolbar-group"><span class="include-toggles" data-include-scope="journal"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveJournal"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillJournal"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedJournal"> včetně vědomě vynechaných</label></span></span>
+       </div>
+       <div class="toolbar-row futures-only" data-toolbar-row="include">
+        <span class="toolbar-group"><span class="toolbar-caption">Započítat:</span><span class="include-toggles" data-include-scope="journal"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveJournal"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillJournal"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedJournal"> včetně vědomě vynechaných</label></span></span>
+       </div>
+       <div class="toolbar-row" data-toolbar-row="actions">
+        <span class="toolbar-group futures-only"><button class="btn" id="dayContextBtn" type="button" title="Kontext a psychika dne (otevření vs value, očekávaný typ dne, zprávy, psychika před / v průběhu / po seanci) – ráno ještě před prvním obchodem, celé i na klávesnici">☀ Kontext dne</button><button class="btn" id="clearSkipLiveBtn" type="button" style="display:none" title="Živý deník: odebere chybné „naživo bych nevzal“ (i s důvodem) u všech takových záznamů aktivního deníku. Nic jiného se nemění.">Odebrat „naživo bych nevzal“</button></span>
+        <span class="toolbar-group futures-only"><input type="date" id="newDayDate" title="Datum dne k přidání"><button class="btn" id="addEmptyDay" title="Přidá denní blok (komentář/náhled/poznámky/screenshoty) i bez obchodu">+ Přidat den</button></span>
+        <span class="toolbar-group futures-only"><button class="btn" id="mergeSelected" title="Sloučí vybrané obchody (např. TP1/TP2/BE ze stejné pozice) do jednoho">🔗 Sloučit vybrané</button></span>
         <span class="toolbar-group push-right"><button class="btn" id="compactListBtn" type="button" aria-pressed="false">☰ Kompaktní</button></span>
        </div>
-       <div class="toolbar-row">
-        <span class="toolbar-group"><button class="btn" id="dayContextBtn" type="button" title="Kontext a psychika dne (otevření vs value, očekávaný typ dne, zprávy, psychika před / v průběhu / po seanci) – ráno ještě před prvním obchodem, celé i na klávesnici">☀ Kontext dne</button><button class="btn" id="clearSkipLiveBtn" type="button" style="display:none" title="Živý deník: odebere chybné „naživo bych nevzal“ (i s důvodem) u všech takových záznamů aktivního deníku. Nic jiného se nemění.">Odebrat „naživo bych nevzal“</button></span>
-        <span class="toolbar-group"><input type="date" id="newDayDate" title="Datum dne k přidání"><button class="btn" id="addEmptyDay" title="Přidá denní blok (komentář/náhled/poznámky/screenshoty) i bez obchodu">+ Přidat den</button></span>
-        <span class="toolbar-group"><button class="btn" id="mergeSelected" title="Sloučí vybrané obchody (např. TP1/TP2/BE ze stejné pozice) do jednoho">🔗 Sloučit vybrané</button></span>
-        <span class="toolbar-group push-right"><button class="btn" id="nt8ManualImportBtn2" type="button" title="Když automatický import z NinjaTraderu selže: obchody z exportu NT8 (Executions nebo Trades), ze souboru CSV nebo vložené ze schránky – s náhledem před zápisem">⬇ Import z NT8</button><button class="btn" id="exportCsv">Export CSV</button><button class="btn" id="printPdf">Tisk / PDF</button></span>
-       </div>
       </div>
-      <div class="sub toolbar-hint">Zaškrtni obchody, které NinjaTrader rozdělil na více cílů (TP1/TP2/BE), a sluč je tlačítkem výše do jednoho obchodu.</div>
+      <div class="journal-addbar">
+        <span class="sub toolbar-hint futures-only">Zaškrtni obchody, které NinjaTrader rozdělil na více cílů (TP1/TP2/BE), a sluč je tlačítkem výše do jednoho obchodu.</span>
+        <span class="journal-addbar-actions"><button class="btn" id="addSetupBtn" type="button" title="Setup, který byl, ale nedošlo k exekuci – do P/L nevstupuje; do fill rate jen stav „nenaplněno“">＋ Setup bez vstupu</button><button class="btn primary" id="addTradeBtn" type="button">＋ Přidat obchod</button></span>
+      </div>
       <div id="tradeList" class="trade-list"></div>
       <input id="dayShotInput" type="file" accept="image/*" multiple style="display:none">
     </section>
@@ -918,6 +937,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
             <select id="calendarJournal"><option value="">Aktivní deník</option><option value="all">Všechny deníky</option></select>
           </div>
           <span class="include-toggles" data-include-scope="calendar"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveCalendar"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillCalendar"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedCalendar"> včetně vědomě vynechaných</label></span>
+          <button class="btn primary" id="addTradeBtnCal" type="button" style="margin-left:auto">＋ Přidat obchod</button>
         </div>
         <div class="sub" id="calendarRiskNote" style="margin:-4px 0 10px"></div>
         <div id="calendarMonthSummary"></div>
@@ -1477,6 +1497,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <button class="btn primary" id="regenerateAiExports" style="margin-top:10px">🔄 Aktualizovat teď (pro všechny deníky)</button>
           <div class="sub" style="margin-top:8px">Nasměruj Claude Cowork (nebo jiný nástroj) přímo na tuhle složku, ať vidí aktuální obchody napříč deníky bez nutnosti cokoliv ručně exportovat. Soubor "index.json" v této složce říká, který soubor patří kterému deníku podle názvu.</div>
           <div id="exportFeatures" style="margin-top:12px"></div>
+          <div class="settings-row" style="margin-top:14px"><button class="btn" id="exportCsv" type="button">📄 Export Deníku do CSV</button><div class="sub" style="margin-top:6px">Tabulka všech obchodů aktivního deníku (i s poli kontextu a dnem) pro Excel. Dřív tlačítko „Export CSV“ v liště Deníku.</div></div>
         </details>
         <details class="card settings-card" data-card="tools">
           <summary><svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Nástroje opravy dat</h3></summary>
@@ -1565,13 +1586,24 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 </div>
 
 <div class="modal" id="dayContextModal">
-  <div class="modalbox" style="max-width:760px">
-    <div class="modalhead"><h2>Kontext dne</h2><button class="icon" id="closeDayContext" title="Zavřít (Esc)">✕</button></div>
-    <div class="field" style="max-width:220px;margin-bottom:10px"><label>Datum</label><input type="date" id="dayContextDate"></div>
-    <div id="dayContextModalBox" data-ctx-field="dayContext"></div>
-    <div id="dayPsychModalBox"></div>
-    <div id="dayNewsModalBox"></div>
-    <div class="sub qc-help">Ranní pole vyplň před obchodováním, večerní po něm. Volba se uloží hned (klik / Enter / mezerník), druhý výběr téže volby ji zruší · Tab = další volba · Esc = zavřít</div>
+  <div class="modalbox day-context-full">
+    <div class="modalhead"><h2>Kontext dne</h2><button class="icon" id="closeDayContext" title="Zavřít (Esc) – rozepsané texty se uloží">✕</button></div>
+    <div class="day-context-body">
+     <div class="field" style="max-width:220px;margin-bottom:10px"><label>Datum</label><input type="date" id="dayContextDate"></div>
+     <div id="dayContextModalBox" data-ctx-field="dayContext"></div>
+     <div id="dayPsychModalBox"></div>
+     <div id="dayNewsModalBox"></div>
+     <div class="day-context-notes">
+      <h3>Poznámky ke dni</h3>
+      <div class="field"><label for="dayCtxComment">Komentář</label><input type="text" id="dayCtxComment" placeholder="Volitelné"></div>
+      <div class="day-context-notes-cols">
+       <div class="field"><label for="dayCtxPreview">Náhled</label><textarea id="dayCtxPreview" placeholder="Denní náhled k obchodnímu dni"></textarea></div>
+       <div class="field"><label for="dayCtxNotes">Poznámky</label><textarea id="dayCtxNotes" placeholder="Libovolné poznámky k tomuto dni. Psycho/setupy atd."></textarea></div>
+      </div>
+     </div>
+     <div class="sub qc-help">Ranní pole vyplň před obchodováním, večerní po něm. Volba se uloží hned (klik / Enter / mezerník), druhý výběr téže volby ji zruší · Tab = další volba · Komentář, náhled a poznámky ulož tlačítkem Uložit (rozepsaný text se uloží i při zavření) · Esc = zavřít</div>
+    </div>
+    <div class="day-context-foot"><button class="btn" id="dayCtxClose" type="button">Zavřít</button><button class="btn primary" id="dayCtxSave" type="button">💾 Uložit</button></div>
   </div>
 </div>
 
@@ -3057,12 +3089,58 @@ $('saveBreakEvenSettings').onclick=async()=>{
   breakEvenThreshold:Math.abs(Number($('breakEvenThreshold').value))||0,
   autoMergeLegs:$('autoMergeLegs').value==='ano'
  });
- showToast('Nastavení Break Even a slučování bylo uloženo.');
+ // Výsledek obchodu je dopočet z čisté částky (classifyResult) – po změně
+ // Break Even se proto přepočítá i u starších obchodů, ne jen u nových.
+ let changed=0;
+ try{
+  const data=await ensureActiveJournalData();
+  changed=reclassifyTradeResults(data.trades,settings).changed;
+  if(changed){
+   const r=await window.desktopAPI?.backupJournal?.(activeJournalId,'pred-prepoctem-be');
+   if(!r||r.ok!==true)throw new Error(r?.error||'Zálohu deníku před přepočtem výsledků nelze vytvořit.');
+   await commitJournal(journal=>{journal.trades=reclassifyTradeResults(journal.trades,settings).trades});
+   await load();
+  }
+ }catch(e){showToast('Nastavení uloženo, ale přepočet výsledků starších obchodů se nepodařil: '+e.message);return}
+ showToast(changed
+  ?`Nastavení Break Even uloženo. Výsledek přepočítán u ${changed} ${changed===1?'obchodu':'obchodů'}. Záloha deníku je v safety-backups.`
+  :'Nastavení Break Even a slučování bylo uloženo.');
 };
 function classifyResult(netPnl,src=settings){
  const v=Number(netPnl)||0;
  if(src?.breakEvenEnabled && Math.abs(v)<=(Number(src.breakEvenThreshold)||0)) return 'breakeven';
  return v>=0?'target':'stoploss';
+}
+// Přepočet uloženého `result` (obchod i nohy) podle aktuálního nastavení
+// Break Even. Bere jen záznamy s čistou částkou (pnlRaw) – bez ní výsledek
+// určit nejde. Swing se počítá při čtení, přeskakuje se. Popisky nohou
+// (TP1 / BE …) se nemění, jsou ručně přepsatelné.
+function reclassifyTradeResults(list,src=settings){
+ const RESULTS=['target','stoploss','breakeven'];
+ const hasRaw=x=>x&&x.pnlRaw!==undefined&&x.pnlRaw!==null&&x.pnlRaw!==''&&Number.isFinite(Number(x.pnlRaw));
+ let changed=0;
+ const trades=(Array.isArray(list)?list:[]).map(t=>{
+  if(!t||t.kind==='SWING'||!RESULTS.includes(t.result))return t;
+  let next=t;
+  if(hasRaw(t)){
+   const r=classifyResult(Number(t.pnlRaw),src);
+   if(r!==t.result)next={...next,result:r};
+  }
+  if(Array.isArray(t.legs)&&t.legs.length){
+   let legsChanged=false;
+   const legs=t.legs.map(l=>{
+    if(!hasRaw(l)||!RESULTS.includes(l.result))return l;
+    const r=classifyResult(Number(l.pnlRaw),src);
+    if(r===l.result)return l;
+    legsChanged=true;
+    return {...l,result:r};
+   });
+   if(legsChanged)next={...next,legs};
+  }
+  if(next!==t)changed++;
+  return next;
+ });
+ return {trades,changed};
 }
 // ---- Směr obchodu (Long/Short) ----
 // Znaménko pohybu ceny z pohledu obchodníka: long vydělává, když cena roste,
@@ -5432,7 +5510,7 @@ function futuresCompactHTML(groups){
     const pts=Math.round(tradePointsTotal(t)*100)/100;
     res=`<span class="pill ${m.cls}">${m.label}</span> <span class="${m.moneyCls}">${t.result==='breakeven'?'±':m.sign}${pts} b · ${pnl>0?'+':''}${money(pnl)}</span>`;
     // Uložené R je magnituda (jako body) – znaménko nese výsledek obchodu.
-    if(t.rMultiple!=null&&t.rMultiple!==''){const rv=Math.abs(Number(t.rMultiple)).toFixed(2);r=`<b class="${m.moneyCls}">${t.result==='breakeven'?'±':m.sign}${rv}</b>`}
+    if(t.rMultiple!=null&&t.rMultiple!==''&&Number.isFinite(Number(t.rMultiple))){const rv=Math.abs(Number(t.rMultiple)).toFixed(2);r=`<b class="${m.moneyCls}">${t.result==='breakeven'?'±':m.sign}${rv}</b>`}
     if(isSkipLive(t))cls='skip-live';else if(hypotheticalGroup(t))cls='c-hypo';
    }
    rows.push({period:g.date,cls,attrs:own?`data-compact-id="${esc(t.id)}"`:'',cells:[
@@ -5890,18 +5968,62 @@ function renderDayContextModal(focusFirst){
  const g=box.querySelector(`.day-context-group[data-key="${key}"]`);
  (g?.querySelector('.chip.on')||g?.querySelector('.chip'))?.focus();
 }
+// Komentář / náhled / poznámky dne v okně Kontext dne – stejná data jako blok dne v Deníku
+// (dayNotes[date].comment / preview / notes). Ukládá tlačítko Uložit; rozepsaný text se
+// uloží i při zavření nebo změně data, ať se nic neztratí.
+let dayCtxNotesDate=null;
+const DAY_CTX_TEXT={comment:'dayCtxComment',preview:'dayCtxPreview',notes:'dayCtxNotes'};
+function fillDayCtxNotes(date){
+ const note=getDayNote(date);
+ for(const [k,id] of Object.entries(DAY_CTX_TEXT))if($(id))$(id).value=date?(note[k]||''):'';
+ dayCtxNotesDate=date||null;
+}
+function dayCtxNotesPatch(){
+ const out={};for(const [k,id] of Object.entries(DAY_CTX_TEXT))out[k]=$(id)?.value??'';
+ return out;
+}
+function dayCtxNotesDirty(){
+ if(!dayCtxNotesDate)return false;
+ const note=getDayNote(dayCtxNotesDate),p=dayCtxNotesPatch();
+ return Object.keys(p).some(k=>(note[k]||'')!==p[k]);
+}
+async function saveDayCtxNotes({force=false}={}){
+ if(!dayCtxNotesDate||(!force&&!dayCtxNotesDirty()))return false;
+ await saveDayNote(dayCtxNotesDate,dayCtxNotesPatch());
+ return true;
+}
 window.openDayContext=date=>{
  $('dayContextDate').value=date||localDateStr();
  $('dayContextModal').classList.add('open');
+ fillDayCtxNotes($('dayContextDate').value);
  renderDayContextModal(true);
 };
-function closeDayContext(){$('dayContextModal').classList.remove('open');renderTrades()}
+async function closeDayContext(){
+ try{if(await saveDayCtxNotes())showToast('Poznámky ke dni uloženy.')}
+ catch(e){showToast('Poznámky ke dni se nepodařilo uložit: '+e.message);return}
+ dayCtxNotesDate=null;
+ $('dayContextModal').classList.remove('open');renderTrades();
+ if(typeof renderCalendar==='function')renderCalendar();
+}
 if($('dayContextBtn'))$('dayContextBtn').onclick=()=>openDayContext();
-if($('closeDayContext'))$('closeDayContext').onclick=closeDayContext;
-if($('dayContextDate'))$('dayContextDate').addEventListener('change',()=>renderDayContextModal(true));
+if($('closeDayContext'))$('closeDayContext').onclick=()=>void closeDayContext();
+if($('dayCtxClose'))$('dayCtxClose').onclick=()=>void closeDayContext();
+if($('dayCtxSave'))$('dayCtxSave').onclick=async()=>{
+ try{await saveDayCtxNotes({force:true})}
+ catch(e){showToast('Den se nepodařilo uložit: '+e.message);return}
+ showToast('Den uložen.');
+ dayCtxNotesDate=null;
+ $('dayContextModal').classList.remove('open');renderTrades();
+ if(typeof renderCalendar==='function')renderCalendar();
+};
+if($('dayContextDate'))$('dayContextDate').addEventListener('change',async()=>{
+ try{await saveDayCtxNotes()}catch(e){showToast('Poznámky ke dni se nepodařilo uložit: '+e.message)}
+ fillDayCtxNotes($('dayContextDate').value);
+ renderDayContextModal(true);
+});
 if($('dayContextModal')){
- $('dayContextModal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeDayContext()}});
- $('dayContextModal').onclick=e=>{if(e.target===$('dayContextModal'))closeDayContext()};
+ $('dayContextModal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();void closeDayContext()}});
+ $('dayContextModal').onclick=e=>{if(e.target===$('dayContextModal'))void closeDayContext()};
 }
 let currentViewedImage='';
 // V aplikaci se plný obrázek otevírá jen ve výchozím prohlížeči obrázků
@@ -7524,8 +7646,6 @@ document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{
   if(!b.dataset.keepReturn){settingsReturn=null;if($('settingsBack'))$('settingsBack').hidden=true}
   showSettingsSection(b.dataset.settingsOpen||lastSettingsSection());
  }
- $('addTradeBtn').style.display=(b.dataset.section==='journal'||b.dataset.section==='calendar')?'inline-block':'none';
- $('addSetupBtn').style.display=b.dataset.section==='journal'?'inline-block':'none';
  if(b.dataset.section==='accountOverview')setTimeout(initAccountOverview,60);
  if(b.dataset.section==='reports')setTimeout(initReports,60);
  if(b.dataset.section==='calendar')setTimeout(initCalendarSection,60);
@@ -8106,7 +8226,8 @@ if($('gradeRetroGraceMinutes'))$('gradeRetroGraceMinutes').onchange=async e=>{
  showToast(`Známka: „doplněno zpětně“ až po ${minutes} min od uložení obchodu.`);
 };
 $('refreshInstrumentPortfolio').onclick=drawInstrumentPortfolio;
-$('addTradeBtn').onclick=()=>(typeof isSwingJournalActive==='function'&&isSwingJournalActive())?openSwingModal(null):openModal();
+// „＋ Přidat obchod“ je pod lištou Deníku a v liště Kalendáře – obě tlačítka dělají totéž.
+for(const id of ['addTradeBtn','addTradeBtnCal'])if($(id))$(id).onclick=()=>(typeof isSwingJournalActive==='function'&&isSwingJournalActive())?openSwingModal(null):openModal();
 // ---- Setup bez exekuce (recordType SETUP_ONLY) ----
 function openSetupModal(rec){
  const s=rec||{};
@@ -8500,7 +8621,6 @@ $('exportCsv').onclick=async()=>{
   download(new Blob([content],{type:'text/csv'}),'futures-denik.csv');
  }
 };
-$('printPdf').onclick=()=>window.print();
 $('exportJson').onclick=async()=>{
  // Screenshoty jsou v deníku jen jako odkazy na soubory; aby byla stažená
  // záloha soběstačná, vkládá je do ní zpátky hlavní proces.
@@ -9461,6 +9581,8 @@ async function importCapturedTrades(silent=false){
   const current=await window.desktopAPI.readJournal(activeJournalId);
   if(current?.ok){db.data=current.data;setRecords(db.data.trades||[]);renderAll()}
  }
+ // Swing: import z cBota mohl přidat nohu, kterou už nese zdvojený výstup (chyba do 4.8.107).
+ if(count&&typeof swingLegRepairAfterWrite==='function')await swingLegRepairAfterWrite();
  // Přehled účtu čte všechny deníky z vlastní cache – po importu se načte znovu
  // (vybrané filtry zůstanou).
  if(importedIds.length&&accountOverviewInitialized)initAccountOverview().catch(e=>console.warn(e));
@@ -9662,7 +9784,6 @@ function openNt8Import(){
 }
 if($('nt8ImportModal')){
  $('nt8ManualImportBtn').onclick=openNt8Import;
- if($('nt8ManualImportBtn2'))$('nt8ManualImportBtn2').onclick=openNt8Import;
  $('closeNt8Import').onclick=()=>$('nt8ImportModal').classList.remove('open');
  $('nt8ImportFile').onchange=async e=>{
   const file=e.target.files?.[0]; if(!file)return;
@@ -10429,7 +10550,7 @@ async function startJournalApplication(){
   // Skupiny limitek (swing – slučování příkazů): záloha → zápis → značka, jen swing deník.
   try{if(typeof runOrderGroupsMigration==='function'){const r=await runOrderGroupsMigration();if(r?.created)showToast(`Čekající limitky seskupeny do ${r.created} plánovaných obchodů. Záloha deníku je v safety-backups.`)}}catch(e){showToast('Seskupení limitek se nepodařilo: '+e.message)}
   // Swing: oprava zdvojených výstupů (chyba ukládání do 4.8.107) – jen když je co opravit, se zálohou.
-  try{if(typeof runSwingLegRepairMigration==='function'){const r=await runSwingLegRepairMigration();if(r?.removed)showToast(`Opraveno: odebráno ${r.removed} ${r.removed===1?'zdvojený výstup':r.removed<5?'zdvojené výstupy':'zdvojených výstupů'} u swing obchodů. Záloha deníku je v safety-backups.`)}}catch(e){showToast('Oprava zdvojených výstupů se nepodařila: '+e.message)}
+  try{if(typeof runSwingLegRepairMigration==='function'){const r=await runSwingLegRepairMigration();if(r?.removed)showToast(swingLegRepairMessage(r.removed))}}catch(e){showToast('Oprava zdvojených výstupů se nepodařila: '+e.message)}
   // Swing: pozice se stejným vstupem → jeden obchod (vypínatelné, se zálohou, vratné „Rozdělit“).
   try{if(typeof runSwingAutoMerge==='function')await runSwingAutoMerge()}catch(e){showToast('Sloučení pozic se stejným vstupem se nepodařilo: '+e.message)}
   // VWAP v Hladinách na tick – selhání nic neshodí, zkusí se při dalším otevření.

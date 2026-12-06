@@ -127,7 +127,6 @@ function applyJournalTypeUi(){
   $('filterDataCheck')?.closest('.toolbar-group')?.classList.add('futures-only');
   $('filterDate')?.closest('.toolbar-group')?.classList.add('futures-only');
   journalSec.querySelector('[data-include-scope="journal"]')?.closest('.toolbar-group')?.classList.add('futures-only');
-  journalSec.querySelectorAll('.toolbar-row')[1]?.classList.add('futures-only');
   journalSec.querySelector('.toolbar-hint')?.classList.add('futures-only');
  }
  const riskCard=$('riskMaxDailyDrawdown')?.closest('.card');if(riskCard)riskCard.classList.add('futures-only');
@@ -696,21 +695,48 @@ async function runOrderGroupsMigration(){
 }
 // Jednorázová oprava zdvojených nohou (chyba ukládání formuláře do 4.8.107: dvě nohy zavřené
 // naráz za stejnou cenu dostaly stejné id dealu a synchronizace pak jednu přidala znovu →
-// „Objem výstupů > objem“). Běží při každém otevření swing deníku, ale zapisuje jen když najde
-// kopii (kopie může vzniknout i až další synchronizací): záloha → zápis nad daty z disku.
+// „Objem výstupů > objem“). Běží při otevření swing deníku a po každém zápisu synchronizace
+// z cTraderu (MCP i cBot) – kopie vznikne až tím, že synchronizace druhou nohu přidá znovu.
+// Zapisuje jen když kopii najde: záloha (jednou za běh) → zápis ve frontě importu z cBota
+// nad daty čerstvě z disku, stejně jako mazání; během mazání se nezapisuje (dožene to další běh).
+let swingLegRepairBackedUp=false;
+const swingLegDupCount=rows=>(rows||[]).filter(t=>t&&t.kind==='SWING').reduce((n,t)=>n+FJSwing.repairDuplicateLegs(t).removed,0);
 async function runSwingLegRepairMigration(){
  if(!isSwingJournalActive())return {skipped:true};
  const data=await ensureActiveJournalData();
- const count=rows=>(rows||[]).filter(t=>t&&t.kind==='SWING').reduce((n,t)=>n+FJSwing.repairDuplicateLegs(t).removed,0);
- if(!count(data.trades))return {removed:0};
- const r=await window.desktopAPI?.backupJournal?.(activeJournalId,'pred-opravou-noh');
- if(!r||r.ok!==true)throw new Error(r?.error||'Zálohu deníku před opravou výstupů nelze vytvořit.');
- let removed=0;
- await commitJournal(j=>{
-  j.trades=(j.trades||[]).map(t=>{if(!t||t.kind!=='SWING')return t;const x=FJSwing.repairDuplicateLegs(t);removed+=x.removed;return x.removed?{...x.trade,updatedAt:new Date().toISOString()}:t});
+ if(!swingLegDupCount(data.trades))return {removed:0};
+ if(swingDeleteBusy)return {removed:0};
+ const journalId=activeJournalId;
+ const run=swingImportChain.then(async()=>{
+  if(activeJournalId!==journalId||swingDeleteBusy)return {removed:0};
+  const fresh=await window.desktopAPI.readJournal(journalId);
+  if(!fresh?.ok)throw new Error(fresh?.error||'deník nejde načíst.');
+  if(activeJournalId!==journalId)return {removed:0};
+  if(!swingLegDupCount(fresh.data?.trades))return {removed:0};
+  if(!swingLegRepairBackedUp){
+   const b=await window.desktopAPI?.backupJournal?.(journalId,'pred-opravou-noh');
+   if(!b||b.ok!==true)throw new Error(b?.error||'Zálohu deníku před opravou výstupů nelze vytvořit.');
+   swingLegRepairBackedUp=true;
+  }
+  db={data:fresh.data,close(){}};
+  let removed=0;
+  await commitJournal(j=>{
+   const now=new Date().toISOString();
+   j.trades=(j.trades||[]).map(t=>{if(!t||t.kind!=='SWING')return t;const x=FJSwing.repairDuplicateLegs(t);removed+=x.removed;return x.removed?{...x.trade,updatedAt:now}:t});
+  });
+  return {removed};
  });
- return {removed};
+ swingImportChain=run.catch(()=>{});
+ return run;
 }
+// Po zápisu synchronizace / importu: oprava kopií hned, s překreslením a hláškou.
+async function swingLegRepairAfterWrite(){
+ try{
+  const r=await runSwingLegRepairMigration();
+  if(r?.removed){await load();showToast(swingLegRepairMessage(r.removed))}
+ }catch(e){showToast('Oprava zdvojených výstupů se nepodařila: '+e.message)}
+}
+function swingLegRepairMessage(n){return `Opraveno: odebráno ${n} ${n===1?'zdvojený výstup':n<5?'zdvojené výstupy':'zdvojených výstupů'} u swing obchodů. Záloha deníku je v safety-backups.`}
 const GROUP_STATUS_PILL={
  PENDING:'',
  PARTIAL:'<span class="pill be" title="Část limitek se naplnila – obchod je v Deníku, zbytek dál čeká">částečně naplněno</span>',
@@ -1555,6 +1581,7 @@ async function syncSwingFromMcp({manual=false}={}){
    message:`cTrader: nové ${result.created} · aktualizované ${result.updated} · otevřené pozice ${(r.positions||[]).length} · uzavření v historii ${(r.history||[]).length}${missing.length?` · čeká (chybí velikost lotu): ${missing.join(', ')}`:''}${incomplete?' · historie v cTraderu je neúplná – v TradeWatch → History nastav období „All“':''}`};
   if(result.created||result.updated)await load();
   if(manual||result.created||result.updated)showToast(swingMcpLast.message);
+  if(result.created||result.updated)await swingLegRepairAfterWrite();
   try{await runSwingAutoMerge()}catch(e){showToast('Sloučení pozic se stejným vstupem se nepodařilo: '+e.message)}
   return result;
  }catch(e){

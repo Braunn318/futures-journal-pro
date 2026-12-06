@@ -50,6 +50,25 @@ test('restoreLegIds: dvě nohy se stejným časem a cenou si drží svá různá
   assert.equal(added[1].externalId, undefined);
 });
 
+test('repairDuplicateLegs: ruční důvod výstupu z kopie přejde na dvojče, vlastní důvod dvojčete zůstane', () => {
+  const r = FJSwing.repairDuplicateLegs(trade([A, { ...BROKEN, reason: 'TP' }, B]));
+  assert.equal(r.removed, 1);
+  assert.equal(r.trade.exits.length, 2);
+  assert.equal(r.trade.exits[1].externalId, B.externalId);
+  assert.equal(r.trade.exits[1].reason, 'TP');
+  const own = FJSwing.repairDuplicateLegs(trade([A, { ...BROKEN, reason: 'TP' }, { ...B, reason: 'SL' }]));
+  assert.equal(own.trade.exits[1].reason, 'SL');
+  assert.equal(B.reason, null, 'vstupní noha se nemění');
+});
+
+test('restoreLegIds: ručně přidaný řádek se stejným obsahem PŘED importovaným nesebere id', () => {
+  const strip = ({ externalId, source, ...e }) => e;
+  const out = FJSwing.restoreLegIds([strip(A), { ...A }], [A]);
+  assert.equal(out[0].externalId, undefined);
+  assert.equal(out[1].externalId, A.externalId);
+  assert.equal(out[1].source, 'CTRADER');
+});
+
 test('formulář: řádek výstupu nese id nohy a uložení páruje přes restoreLegIds', () => {
   const ui = readRepoFile('app/swing-ui.js');
   assert.match(ui, /data-external-id="\$\{esc\(e\.externalId\)\}"/);

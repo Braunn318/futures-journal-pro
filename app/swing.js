@@ -417,35 +417,54 @@
   // (`externalId`); řádek bez id (nově přidaný / starý formulář) se páruje s původní nohou
   // podle času, ceny a objemu. Každá původní noha se použije nejvýš jednou – dvě nohy zavřené
   // naráz za stejnou cenu nesmí dostat stejné id (jinak synchronizace druhou přidá znovu).
+  // Dva průchody: nejdřív řádky s vlastním id, pak shoda obsahu jen mezi nepoužitými nohami –
+  // ručně přidaný řádek se stejným obsahem tak nesebere id řádku, který ho opravdu nese.
   function restoreLegIds(rows, prevExits) {
     const prev = (Array.isArray(prevExits) ? prevExits : []).filter(x => x && x.externalId);
     const used = new Set();
-    const take = p => { used.add(p); return p; };
-    return (rows || []).map(row => {
-      const { externalId, source, ...e } = row || {};
-      let p = externalId ? prev.find(x => !used.has(x) && x.externalId === externalId) : null;
-      if (!p) p = prev.find(x => !used.has(x) && x.closedAt === e.closedAt && num(x.price) === num(e.price)
-        && Math.abs((num(x.volume) || 0) - (num(e.volume) || 0)) < 1e-9);
-      return p ? { ...e, externalId: take(p).externalId, source: p.source } : e;
-    });
+    const list = (rows || []).map(row => { const { externalId, source, ...e } = row || {}; return { e, externalId, p: null }; });
+    for (const r of list) {
+      if (!r.externalId) continue;
+      r.p = prev.find(x => !used.has(x) && x.externalId === r.externalId) || null;
+      if (r.p) used.add(r.p);
+    }
+    for (const r of list) {
+      if (r.p) continue;
+      r.p = prev.find(x => !used.has(x) && x.closedAt === r.e.closedAt && num(x.price) === num(r.e.price)
+        && Math.abs((num(x.volume) || 0) - (num(r.e.volume) || 0)) < 1e-9) || null;
+      if (r.p) used.add(r.p);
+    }
+    return list.map(r => (r.p ? { ...r.e, externalId: r.p.externalId, source: r.p.source } : r.e));
   }
   // Oprava dat (chyba ukládání formuláře do 4.8.107): noha, jejíž id dealu má v obchodu i jiná
   // noha a která je obsahově shodná s nohou s JINÝM id, je kopie té druhé → odebere se.
-  // Bez takového dvojčete se nic nemaže. Idempotentní.
+  // Ruční údaje kopie (důvod výstupu …), které dvojče nemá, se před odebráním přenesou na
+  // dvojče – kopie bývá řádek, který uživatel uložil z formuláře. Bez dvojčete se nic nemaže.
+  // Idempotentní.
   const LEG_CONTENT = ['closedAt', 'price', 'volume', 'pnl', 'swap', 'commission'];
+  const LEG_OWN = new Set([...LEG_CONTENT, 'externalId', 'source']);
+  const blankVal = v => v === null || v === undefined || v === '';
   function repairDuplicateLegs(trade) {
     const exits = Array.isArray(trade && trade.exits) ? trade.exits : [];
     const sameContent = (a, b) => LEG_CONTENT.every(k => (k === 'closedAt' ? (a[k] || null) === (b[k] || null) : num(a[k]) === num(b[k])));
     const drop = new Set();
+    const patched = exits.slice();
     exits.forEach((e, i) => {
       if (!e || !e.externalId) return;
       const sharesId = exits.some((x, j) => j !== i && !drop.has(j) && x && x.externalId === e.externalId);
       if (!sharesId) return;
-      const twin = exits.some((x, j) => j !== i && !drop.has(j) && x && x.externalId && x.externalId !== e.externalId && sameContent(x, e));
-      if (twin) drop.add(i);
+      const t = exits.findIndex((x, j) => j !== i && !drop.has(j) && x && x.externalId && x.externalId !== e.externalId && sameContent(x, e));
+      if (t < 0) return;
+      drop.add(i);
+      let twin = patched[t];
+      for (const [k, v] of Object.entries(e)) {
+        if (LEG_OWN.has(k) || blankVal(v) || !blankVal(twin[k])) continue;
+        twin = { ...twin, [k]: v };
+      }
+      patched[t] = twin;
     });
     if (!drop.size) return { trade, removed: 0 };
-    return { trade: { ...trade, exits: exits.filter((_, i) => !drop.has(i)) }, removed: drop.size };
+    return { trade: { ...trade, exits: patched.filter((_, i) => !drop.has(i)) }, removed: drop.size };
   }
   // Řádek get_order_history → noha. Rozdíl netProfit − (gross + swap + commission) (u FTMO
   // poplatek za převod měny P/L) jde do komise (rozhodnutí 2026-11-04) → netto nohy = netProfit.
