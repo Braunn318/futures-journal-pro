@@ -18,6 +18,7 @@ const FJPoints = require('../../app/points.js');
 const FJTaxonomy = require('../../app/taxonomy.js');
 const FJJournals = require('../../app/journals.js');
 const FJContext = require('../../app/context.js');
+const FJSetupHypo = require('../../app/setup-hypo.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -160,6 +161,7 @@ function loadFromSource(source, names, globals = {}) {
     FJTaxonomy,
     FJJournals,
     FJContext,
+    FJSetupHypo,
     ...globals
   });
   vm.runInContext(code, context, { filename: 'extracted-from-source.js' });

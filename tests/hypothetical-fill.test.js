@@ -171,6 +171,7 @@ test('tradeDraftFromSetup: formulář dostane, co setup zná', () => {
   };
   const d = plain(r.tradeDraftFromSetup(setup));
   assert.equal(d.id, 'su1', 'stejné id – obchod setup nahradí');
+  // Bez známé velikosti ticku se vstup neposouvá a výsledek se nedopočítá.
   assert.equal(d.entryPrice, 7788.75);
   assert.equal(d.slPrice, 7787.75);
   assert.deepEqual(d.targetLevel1, { type: 'VWAP', types: ['VWAP'], price: 7792.75 });
@@ -182,6 +183,26 @@ test('tradeDraftFromSetup: formulář dostane, co setup zná', () => {
   assert.equal(d.exitPrice, '', 'výstup doplní uživatel');
   assert.equal(d.recordType, undefined);
   assert.equal(r.tradeDraftFromSetup({ ...setup, fillStatus: 'SKIPPED' }).fillStatus, 'SKIPPED');
+});
+
+test('tradeDraftFromSetup: hypotetický vstup (posun o „minuto o“) a výstup jdou do formuláře', () => {
+  const r = load(['applySkippedReason', 'setupHypoEnv', 'tradeDraftFromSetup'], {
+    getTickSizeForInstrument: () => 0.25, getPointValueForInstrument: () => 50, getDefaultCommissionForInstrument: () => null
+  });
+  const setup = {
+    id: 'su1', recordType: 'SETUP_ONLY', date: '2026-10-03', instrument: 'ES', side: 'long', fillStatus: 'NO_FILL',
+    plannedEntryPrice: 7788.75, slPrice: 7787.75, targetLevel1: { types: ['VWAP'], price: 7792.75 },
+    missedByTicks: 3, maxFavorableTicks: 29, contracts: 2
+  };
+  const d = plain(r.tradeDraftFromSetup(setup));
+  assert.equal(d.entryPrice, 7789.5, 'plán + 3 ticky');
+  assert.equal(d.exitPrice, 7792.75, 'max. pohyb došel na cíl 1');
+  assert.equal(d.result, 'target');
+  assert.equal(d.points, 3.25);
+  assert.equal(d.contracts, 2);
+  const sl = plain(r.tradeDraftFromSetup({ ...setup, hypoResult: 'stoploss' }));
+  assert.equal(sl.exitPrice, 7787.75, 'ruční volba výsledku má přednost');
+  assert.equal(sl.result, 'stoploss');
 });
 
 test('convertSetupRecordFields: uložený obchod už není SETUP_ONLY, max. pohyb se přejmenuje', () => {

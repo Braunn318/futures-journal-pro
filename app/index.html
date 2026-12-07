@@ -744,7 +744,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <div class="field"><label>Deník / karta</label><select id="accountJournal"><option value="">Všechny deníky</option></select></div>
           <div class="field"><label>Instrument</label><select id="accountInstrument"><option value="">Všechny instrumenty</option></select></div>
           <div class="field"><label>&nbsp;</label><button class="btn primary" id="applyAccountFilters">Zobrazit</button></div>
-          <div class="field include-field"><span class="include-toggles" data-include-scope="overview"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveOverview"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillOverview"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedOverview"> včetně vědomě vynechaných</label></span></div>
+          <div class="field include-field"><span class="include-toggles" data-include-scope="overview"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveOverview"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillOverview"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedOverview"> včetně vědomě vynechaných</label></span></div>
         </div>
         <details class="account-more-filters" id="accountMoreFilters">
           <summary>Další filtry <span id="accountMoreFiltersCount" class="sub"></span></summary>
@@ -907,7 +907,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
         <label class="toolbar-group toolbar-label" title="Zobrazit jen obchody tohoto dne">Den <input type="date" id="filterDate"></label>
        </div>
        <div class="toolbar-row futures-only" data-toolbar-row="include">
-        <span class="toolbar-group"><span class="toolbar-caption">Započítat:</span><span class="include-toggles" data-include-scope="journal"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveJournal"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillJournal"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedJournal"> včetně vědomě vynechaných</label></span></span>
+        <span class="toolbar-group"><span class="toolbar-caption">Započítat:</span><span class="include-toggles" data-include-scope="journal"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveJournal"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillJournal"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedJournal"> včetně vědomě vynechaných</label></span></span>
        </div>
        <div class="toolbar-row" data-toolbar-row="actions">
         <span class="toolbar-group futures-only"><button class="btn" id="dayContextBtn" type="button" title="Kontext a psychika dne (otevření vs value, očekávaný typ dne, zprávy, psychika před / v průběhu / po seanci) – ráno ještě před prvním obchodem, celé i na klávesnici">☀ Kontext dne</button><button class="btn" id="clearSkipLiveBtn" type="button" style="display:none" title="Živý deník: odebere chybné „naživo bych nevzal“ (i s důvodem) u všech takových záznamů aktivního deníku. Nic jiného se nemění.">Odebrat „naživo bych nevzal“</button></span>
@@ -918,7 +918,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
       </div>
       <div class="journal-addbar">
         <span class="sub toolbar-hint futures-only">Zaškrtni obchody, které NinjaTrader rozdělil na více cílů (TP1/TP2/BE), a sluč je tlačítkem výše do jednoho obchodu.</span>
-        <span class="journal-addbar-actions"><button class="btn" id="addSetupBtn" type="button" title="Setup, který byl, ale nedošlo k exekuci – do P/L nevstupuje; do fill rate jen stav „nenaplněno“">＋ Setup bez vstupu</button><button class="btn primary" id="addTradeBtn" type="button">＋ Přidat obchod</button></span>
+        <span class="journal-addbar-actions"><button class="btn" id="addSetupBtn" type="button" title="Setup, který byl, ale nedošlo k exekuci – do P/L jen jako hypotetický obchod s přepínačem „včetně no fill obchodů“ / „včetně vědomě vynechaných“; do fill rate jen stav „nenaplněno“">＋ Setup bez vstupu</button><button class="btn primary" id="addTradeBtn" type="button">＋ Přidat obchod</button></span>
       </div>
       <div id="tradeList" class="trade-list"></div>
       <input id="dayShotInput" type="file" accept="image/*" multiple style="display:none">
@@ -936,7 +936,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
             <label>Deník / karta</label>
             <select id="calendarJournal"><option value="">Aktivní deník</option><option value="all">Všechny deníky</option></select>
           </div>
-          <span class="include-toggles" data-include-scope="calendar"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveCalendar"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillCalendar"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedCalendar"> včetně vědomě vynechaných</label></span>
+          <span class="include-toggles" data-include-scope="calendar"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveCalendar"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillCalendar"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedCalendar"> včetně vědomě vynechaných</label></span>
           <button class="btn primary" id="addTradeBtnCal" type="button" style="margin-left:auto">＋ Přidat obchod</button>
         </div>
         <div class="sub" id="calendarRiskNote" style="margin:-4px 0 10px"></div>
@@ -965,7 +965,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <button class="btn primary" id="generateReport">Vytvořit report</button>
           <button class="btn" id="reportCsv">Export CSV</button>
           <button class="btn" id="reportPrint">Tisk / PDF</button>
-          <span class="include-toggles" data-include-scope="reports"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveReports"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillReports"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup vyplněný jako obchod (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedReports"> včetně vědomě vynechaných</label></span>
+          <span class="include-toggles" data-include-scope="reports"><label class="skip-live-toggle" title="Obchody označené „naživo bych nevzal“ jsou ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="skipLive" id="includeSkipLiveReports"> včetně obchodů, které bych naživo nevzal</label><label class="skip-live-toggle" title="Nenaplněná limitka nebo nestihnutý setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu. Do fill rate patří vždy."><input type="checkbox" class="include-toggle" data-include="noFill" id="includeNoFillReports"> včetně no fill obchodů</label><label class="skip-live-toggle" title="Vědomě vynechaný setup – vyplněný jako obchod i setup bez vstupu s hypotetickým výsledkem (co by to udělalo). Ve výchozím stavu mimo P/L, equity a statistiky výkonu."><input type="checkbox" class="include-toggle" data-include="skipped" id="includeSkippedReports"> včetně vědomě vynechaných</label></span>
         </div>
       </div>
       <div class="grid stats" style="margin-top:16px">
@@ -1678,7 +1678,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 <div class="modal" id="setupModal">
   <div class="modalbox">
     <div class="modalhead"><h2 id="setupModalTitle">Setup bez vstupu</h2><button class="icon" id="closeSetupModal">✕</button></div>
-    <div class="sub" style="margin-bottom:12px">Setup, který byl, ale nedošlo k exekuci. Nevstupuje do P/L, equity ani risk managementu – jen do četnosti setupů; do fill rate jen stav „nenaplněno“. Když chceš vědět, co by to udělalo, použij „Vyplnit jako celý obchod“.</div>
+    <div class="sub" style="margin-bottom:12px">Setup, který byl, ale nedošlo k exekuci. Ve výchozím stavu nevstupuje do P/L, equity ani risk managementu – jen do četnosti setupů; do fill rate jen stav „nenaplněno“. S přepínačem „včetně no fill obchodů“ / „včetně vědomě vynechaných“ se započítá jako hypotetický obchod podle bloku <b>Hypotetický výsledek</b> níže.</div>
     <input type="hidden" id="sfId">
     <div class="formgrid">
       <div class="field"><label>Datum</label><input id="sfDate" type="date"></div>
@@ -1698,6 +1698,13 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
       <div class="field full"><label>Order flow potvrzení <span class="sub">— lze vybrat víc</span></label><div id="sfOfConfirm" class="chip-grid"></div></div>
       <div class="field"><label>Max. pohyb ve směru <span class="sub">— <span data-unit-t="ticků" data-unit-b="bodů" data-unit-for="sfInstrument">ticků</span> od plánovaného vstupu, nepovinné</span></label><input id="sfMaxFav" type="number" step="any" min="0" data-tick-input data-tick-instrument="sfInstrument"></div>
       <div class="field"><label>Nejdál došlá hladina <span class="sub">— typ, nepovinné</span></label><select id="sfMaxLevel"></select></div>
+      <div class="field full setup-hypo-block"><label>Hypotetický výsledek <span class="sub">— co by to udělalo; do statistik jen s přepínačem „včetně no fill obchodů“ / „včetně vědomě vynechaných“</span></label></div>
+      <div class="field"><label>Kontrakty</label><input id="sfContracts" type="number" step="any" min="0" placeholder="1"></div>
+      <div class="field"><label>Výsledek</label><select id="sfHypoResult"><option value="">Dopočítat (cíl, když max. pohyb došel na cíl 1)</option><option value="target">Cíl (výstup na ceně cíle 1)</option><option value="stoploss">Stop Loss (výstup na ceně SL)</option><option value="breakeven">Break-even (výstup na vstupu)</option><option value="exit">Výstup na ceně…</option></select></div>
+      <div class="field" id="sfHypoExitField" style="display:none"><label>Cena výstupu</label><input id="sfHypoExit" type="number" step="any"></div>
+      <div class="field"><label>Hypotetický vstup <span class="sub">— prázdné = dopočet</span></label><input id="sfHypoEntry" type="number" step="any"><div class="sub" id="sfHypoEntryHint"></div></div>
+      <div class="field"><label>Komise <span class="sub">— prázdné = dopočet</span></label><input id="sfCommission" type="number" step="any" min="0"><div class="sub" id="sfCommissionHint"></div></div>
+      <div class="field full"><div class="sub" id="sfHypoPreview"></div></div>
       <div class="field full"><label>Poznámka</label><textarea id="sfNote"></textarea></div>
     </div>
     <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
@@ -1834,6 +1841,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 <script src="market-data.js"></script>
 <script src="points.js"></script>
 <script src="context.js"></script>
+<script src="setup-hypo.js"></script>
 <script src="trade-map.js"></script>
 <script src="settings-registry.js"></script>
 <script src="swing.js"></script>
@@ -2245,11 +2253,35 @@ function currentInclude(){return {skipLive:includeSkipLive,noFill:includeNoFill,
 // skupiny, false = žádná.
 function performanceRecords(rows,include=currentInclude()){
  const inc=typeof include==='object'&&include?include:{skipLive:!!include,noFill:!!include,skipped:!!include};
- return tradeRecords(rows).filter(t=>{
+ const keep=t=>{
   if(isSkipLive(t)&&!inc.skipLive)return false;
   const g=hypotheticalGroup(t);
   return !g||inc[g]===true;
- });
+ };
+ const base=tradeRecords(rows).filter(keep);
+ // Setup bez vstupu s dopočitatelným hypotetickým výsledkem (app/setup-hypo.js)
+ // jde do výkonu jen s přepínačem své skupiny (no fill / vědomě vynechané).
+ if(!(inc.noFill||inc.skipped)||typeof setupHypoRecords!=='function')return base;
+ const hypo=setupHypoRecords(rows).filter(keep);
+ return hypo.length?[...base,...hypo]:base;
+}
+// Hypotetické obchody ze setupů bez vstupu (recordType SETUP_ONLY) – počítají
+// se při čtení z cen setupu (FJSetupHypo), nic se neukládá. Setup, u kterého
+// výsledek nejde určit, se vynechá. Swing setupy sem nepatří.
+function setupHypoEnv(s){
+ return {tickSize:getTickSizeForInstrument(s.instrument),pointValue:getPointValueForInstrument(s.instrument),commissionPerContract:getDefaultCommissionForInstrument(s.instrument)};
+}
+function setupHypoRecords(rows){
+ if(typeof FJSetupHypo==='undefined'||!Array.isArray(rows))return [];
+ return rows.filter(t=>isSetupRecord(t)&&t?.kind!=='SWING').map(s=>FJSetupHypo.hypoTrade(s,setupHypoEnv(s))).filter(Boolean);
+}
+// Obchody + setupy (bez duplicit podle id) jako vstup pro performanceRecords.
+function withSetupRows(rows,setups){
+ const list=Array.isArray(rows)?rows:[];
+ const extra=Array.isArray(setups)?setups.filter(isSetupRecord):[];
+ if(!extra.length)return list;
+ const ids=new Set(list.map(t=>t?.id));
+ return [...list,...extra.filter(t=>!ids.has(t.id))];
 }
 // Skupiny mimo výkon – „naživo bych nevzal“, no fill a vědomě vynechané –
 // evidované zvlášť, aby šlo poznat, jestli jejich vynechávání výkon strategie
@@ -2264,7 +2296,7 @@ const PERFORMANCE_GROUPS={
 };
 function computeGroupStats(rows,key){
  const def=PERFORMANCE_GROUPS[key];
- const all=tradeRecords(rows);
+ const all=[...tradeRecords(rows),...(typeof setupHypoRecords==='function'?setupHypoRecords(rows):[])];
  const group=all.filter(def.test);
  const stats=computeOverallStats(group,true);
  const breakdown=keyOf=>{
@@ -3201,8 +3233,9 @@ async function collectInstrumentPortfolioRows(){
   try{
    const r=await window.desktopAPI.readJournal(p.id);
    if(!r?.ok)continue;
-   // Jen skutečné obchody – setupy bez exekuce (SETUP_ONLY) do podílu instrumentů nepatří.
-   const ts=tradeRecords(r.data?.trades);
+   // Setupy bez exekuce (SETUP_ONLY) zůstávají: do podílu instrumentů jdou jen
+   // jako hypotetický obchod s přepínačem no fill / vynechané (performanceRecords).
+   const ts=(Array.isArray(r.data?.trades)?r.data.trades:[]).filter(t=>t?.kind!=='SWING');
    rows.push(...ts.map(t=>({...t,journalId:p.id,journalName:p.name})));
   }catch{}
  }
@@ -3527,7 +3560,9 @@ function renderMovementStats(rows){
 function renderDashboard(rows=trades,setups=setupRecords){
  // Fill rate bere i obchody „naživo bych nevzal“ (mechanika vstupu), výkon ne.
  const allTrades=tradeRecords(rows);
- const safeRows=performanceRecords(rows);
+ // Výkon i bloky skupin dostanou i setupy bez vstupu (hypotetický výsledek).
+ const perfInput=typeof withSetupRows==='function'?withSetupRows(rows,setups):rows;
+ const safeRows=performanceRecords(perfInput);
  // Přepínače a bloky „naživo bych nevzal“ / „vědomě vynechané“ jen tam, kam
  // podle režimu zobrazených deníků patří (nebo kde jsou neplatné záznamy).
  const ovJournal=$('accountJournal')?.value||'';
@@ -3539,8 +3574,8 @@ function renderDashboard(rows=trades,setups=setupRecords){
   if($('skippedStatsBlock'))$('skippedStatsBlock').style.display=ov.skipped.show?'':'none';
  }
  renderSkipLiveStats(computeSkipLiveStats(allTrades));
- renderGroupStats('noFillStatsBox','noFill',computeGroupStats(allTrades,'noFill'));
- renderGroupStats('skippedStatsBox','skipped',computeGroupStats(allTrades,'skipped'));
+ renderGroupStats('noFillStatsBox','noFill',computeGroupStats(perfInput,'noFill'));
+ renderGroupStats('skippedStatsBox','skipped',computeGroupStats(perfInput,'skipped'));
  renderSetupStats(computeSetupStats([...allTrades,...(Array.isArray(setups)?setups.filter(isSetupRecord):[])]));
  const stats=computeOverallStats(safeRows);
  const total=stats.netPnl, balance=Number(settings.startingBalance)+total;
@@ -5433,6 +5468,16 @@ function dayThumbsHTML(date){
  return shotsHTML+addShotBtn;
 }
 // Řádek setupu bez exekuce: jiné pozadí a ikona, ať se nepletou s obchody.
+// „≈ +$32,50 (cíl)“ / „výsledek neurčen“ – hypotetický výsledek setupu.
+function setupHypoPillHTML(s){
+ if(typeof FJSetupHypo==='undefined')return '';
+ const d=FJSetupHypo.hypoDetail(s,setupHypoEnv(s));
+ const groupOn=s.fillStatus==='SKIPPED'?includeSkipped:includeNoFill;
+ const sw=s.fillStatus==='SKIPPED'?'včetně vědomě vynechaných':'včetně no fill obchodů';
+ if(d.missing)return ` <span class="pill hypo-pill" title="Hypotetický výsledek nejde spočítat: ${esc(d.missing)}. Doplň ho v „Upravit“.">výsledek neurčen</span>`;
+ const label={target:'cíl',stoploss:'SL',breakeven:'BE',exit:'výstup'}[d.result]||'';
+ return ` <span class="pill hypo-pill ${d.pnl>=0?'pos':'neg'}" title="Hypotetický obchod: vstup ${esc(d.entry)} → výstup ${esc(d.exit)}, ${esc(d.contracts)} kontr.${d.resultManual?'':' Výsledek dopočten z max. pohybu.'} ${groupOn?'Započítán do statistik.':'Do statistik jen s přepínačem „'+sw+'“.'}">≈ ${esc(setupHypoSummary(d))} (${label})</span>`;
+}
 function setupRowHTML(s){
  const side=sideMeta(s.side)?.text||'';
  const parts=[];
@@ -5447,10 +5492,11 @@ function setupRowHTML(s){
  if(s.missedByTicks!=null)price.push('minuto o '+esc(distText(s.missedByTicks,s.instrument)));
  if(s.maxFavorableTicks!=null)price.push('max '+esc(distText(s.maxFavorableTicks,s.instrument)));
  if(s.maxLevel)price.push('došlo na '+esc(FJTaxonomy.labelOf('TARGET_LEVEL',s.maxLevel)));
+ const hypo=setupHypoPillHTML(s);
  return `<div class="setup-row" data-setup="${esc(s.id)}">
-  <div class="setup-icon" title="Setup bez exekuce – nevstupuje do P/L">◌</div>
+  <div class="setup-icon" title="Setup bez exekuce – do P/L jen jako hypotetický obchod s přepínačem">◌</div>
   <div class="setup-body">
-   <div><b>${esc(s.instrument||'')}</b> ${esc(side)} ${esc(s.entryTime||'')} · <span class="pill">${esc(FJTaxonomy.labelOf('FILL_STATUS',s.fillStatus))}</span>${typeof dataCheckBadgeHTML==='function'?dataCheckBadgeHTML(s):''}</div>
+   <div><b>${esc(s.instrument||'')}</b> ${esc(side)} ${esc(s.entryTime||'')} · <span class="pill">${esc(FJTaxonomy.labelOf('FILL_STATUS',s.fillStatus))}</span>${hypo}${typeof dataCheckBadgeHTML==='function'?dataCheckBadgeHTML(s):''}</div>
    ${parts.length?`<div class="sub">${parts.join(' · ')}</div>`:''}
    ${price.length?`<div class="sub">${price.join(' · ')}</div>`:''}
    ${s.reason||s.note||(s.fillStatus==='SKIPPED'&&s.skippedReason)?`<div class="sub">${esc([s.fillStatus==='SKIPPED'&&s.skippedReason?FJTaxonomy.labelOf('SKIP_REASON',s.skippedReason):'',s.reason,s.note].filter(Boolean).join(' — '))}</div>`:''}
@@ -5504,7 +5550,7 @@ function futuresCompactHTML(groups){
    const ps=['psychBefore','psychDuring','psychAfter'].map(k=>t[k]!=null&&t[k]!==''?esc(t[k]):'–');
    const psych=ps.every(x=>x==='–')?'—':`<span title="Psychika před vstupem · v průběhu · po výstupu (1–8)">${ps.join(' · ')}</span>`;
    let res='—',r='—',cls='';
-   if(setup){res=`<span class="pill hypo-pill" title="Setup bez vstupu – nevstupuje do P/L">setup · ${esc(FJTaxonomy.labelOf('FILL_STATUS',t.fillStatus))}</span>`;cls='c-setup'}
+   if(setup){res=`<span class="pill hypo-pill" title="Setup bez vstupu – do P/L jen jako hypotetický obchod s přepínačem">setup · ${esc(FJTaxonomy.labelOf('FILL_STATUS',t.fillStatus))}</span>`+setupHypoPillHTML(t);cls='c-setup'}
    else{
     const m=resultMeta(t.result),pnl=signed(t,'pnl');
     const pts=Math.round(tradePointsTotal(t)*100)/100;
@@ -5529,14 +5575,16 @@ function futuresCompactHTML(groups){
 }
 function dayGroupHTML(date,dayTrades,daySetups=[]){
  const note=getDayNote(date);
- const kpi=dayKpis(dayTrades);
+ // Setupy bez vstupu jdou do P/L dne jen jako hypotetický obchod s přepínačem.
+ const dayRows=typeof withSetupRows==='function'?withSetupRows(dayTrades,daySetups):dayTrades;
+ const kpi=dayKpis(dayRows);
  const skipCount=dayTrades.filter(isSkipLive).length;
  const noFillCount=dayTrades.filter(t=>hypotheticalGroup(t)==='noFill').length;
  const skippedCount=dayTrades.filter(t=>hypotheticalGroup(t)==='skipped').length;
  // Obchody, které přepínače z P/L dne vyřadily, mají vlastní tlumený součet –
  // jinak by den jen s hypotetickými obchody ukazoval +$0.00 bez vysvětlení.
- const counted=new Set(performanceRecords(dayTrades).map(t=>t.id));
- const excluded=dayTrades.filter(t=>!counted.has(t.id));
+ const counted=new Set(performanceRecords(dayRows).map(t=>t.id));
+ const excluded=[...dayTrades,...(typeof setupHypoRecords==='function'?setupHypoRecords(daySetups):[])].filter(t=>!counted.has(t.id));
  const excludedPnl=excluded.reduce((a,t)=>a+signed(t),0);
  const excludedHTML=excluded.length?`<span class="stat-excluded" title="P/L obchodů, které jsou podle přepínačů mimo statistiku („naživo bych nevzal“, no fill, vědomě vynechané)">mimo: ${excludedPnl>=0?'+':''}${money(excludedPnl)}</span>`:'';
  const open=openDayNotes.has(date);
@@ -5749,7 +5797,7 @@ async function loadCalendarAllTrades(){
 }
 function getCalendarRows(){
  const scope=$('calendarJournal')?.value||'';
- if(!scope)return performanceRecords((typeof isSwingJournalActive==='function'&&isSwingJournalActive()&&typeof swingActiveLegRows==='function')?swingActiveLegRows():trades); // Aktivní deník – futures přesně dosavadní chování; swing deník = nohy podle dne výstupu
+ if(!scope)return performanceRecords((typeof isSwingJournalActive==='function'&&isSwingJournalActive()&&typeof swingActiveLegRows==='function')?swingActiveLegRows():(typeof withSetupRows==='function'?withSetupRows(trades,setupRecords):trades)); // Aktivní deník – futures přesně dosavadní chování; swing deník = nohy podle dne výstupu
  if(scope==='all')return performanceRecords(calendarAllTrades);
  return performanceRecords(calendarAllTrades).filter(t=>t.journalId===scope);
 }
@@ -6386,7 +6434,7 @@ function tradeDraftFromSetup(s){
   id:s.id,date:s.date||'',entryTime:s.entryTime||'',instrument:s.instrument||'',
   side:(s.side==='long'||s.side==='short')?s.side:'',
   entryPrice:s.plannedEntryPrice??'',exitTime:'',exitPrice:'',result:'',points:'',pnl:'',
-  contracts:1,commission:0,planFollowed:'ano',
+  contracts:FJSetupHypo.contractsOf(s),commission:0,planFollowed:'ano',
   setupCode:FJTaxonomy.sanitizeSingle('SETUP',s.setupCode),
   entryLevels:FJTaxonomy.sanitizeMulti('ENTRY_LEVEL',s.entryLevels),
   ofConfirm:FJTaxonomy.sanitizeMulti('OF_CONFIRM',s.ofConfirm),
@@ -6398,6 +6446,11 @@ function tradeDraftFromSetup(s){
  };
  if(s.slPrice!=null&&s.slPrice!=='')draft.slPrice=s.slPrice;
  if(s.missedByTicks!=null&&s.missedByTicks!=='')draft.missedByTicks=s.missedByTicks;
+ // Hypotetický výsledek setupu (vstup posunutý o „minuto o“, výstup, výsledek) do formuláře.
+ const hd=FJSetupHypo.hypoDetail(s,typeof setupHypoEnv==='function'?setupHypoEnv(s):{});
+ if(hd.entry!=null)draft.entryPrice=hd.entry;
+ if(!hd.missing){draft.exitPrice=hd.exit;draft.points=Math.abs(hd.points);draft.pnl=hd.pnl;draft.result=hd.points>0?'target':hd.points<0?'stoploss':'breakeven'}
+ if(hd.commissionManual)draft.commission=hd.commission;
  if(tg)draft.targetLevel1=tg;
  if(draft.fillStatus==='SKIPPED')applySkippedReason(draft,'SKIPPED',s.skippedReason,s.reason??'');
  return draft;
@@ -6409,7 +6462,7 @@ function tradeDraftFromSetup(s){
 // přepsalo. Minutí o ticky a nejdál došlá hladina zůstávají, s ničím nekolidují.
 function convertSetupRecordFields(obj,existing){
  if(!isSetupRecord(existing))return obj;
- for(const k of ['recordType','plannedEntryPrice','reason','note','maxFavorableTicks'])delete obj[k];
+ for(const k of ['recordType','plannedEntryPrice','reason','note','maxFavorableTicks','hypoResult','hypoExitPrice','hypoEntryPrice'])delete obj[k];
  if(existing.maxFavorableTicks!=null&&existing.maxFavorableTicks!=='')obj.setupMaxFavorableTicks=existing.maxFavorableTicks;
  return obj;
 }
@@ -6418,7 +6471,7 @@ window.convertSetupToTrade=id=>{
  if(!s)return;
  const draft=tradeDraftFromSetup(s);
  const def=getDefaultCommissionForInstrument(draft.instrument);
- if(def!=null)draft.commission=Math.round(def*draft.contracts*100)/100;
+ if(def!=null&&(s.commission==null||s.commission===''))draft.commission=Math.round(def*draft.contracts*100)/100;
  openModal(draft,{title:'Doplnit obchod ze setupu'});
 };
 window.editTrade=id=>{
@@ -8257,8 +8310,55 @@ function openSetupModal(rec){
  $('sfNote').value=s.note||'';
  renderChipGrid('sfEntryLevels','ENTRY_LEVEL',s.entryLevels);
  renderChipGrid('sfOfConfirm','OF_CONFIRM',s.ofConfirm);
+ for(const [id,val] of [['sfContracts',s.contracts],['sfHypoExit',s.hypoExitPrice],['sfHypoEntry',s.hypoEntryPrice],['sfCommission',s.commission]])$(id).value=val!=null?val:'';
+ $('sfHypoResult').value=FJSetupHypo.RESULTS.includes(s.hypoResult)?s.hypoResult:'';
+ renderSetupHypoPreview();
  $('setupModal').classList.add('open');
 }
+// Hypotetický výsledek setupu (app/setup-hypo.js): ukládá se jen ruční vstup –
+// kontrakty, volba výsledku, cena výstupu a přepisy vstupu / komise.
+function readSetupHypoFields(){
+ const num=id=>{const v=$(id).value;return v!==''&&Number.isFinite(Number(v))?Number(v):null};
+ const out={};
+ const contracts=num('sfContracts');
+ if(contracts!=null&&contracts>0)out.contracts=contracts;
+ const res=$('sfHypoResult').value;
+ if(FJSetupHypo.RESULTS.includes(res))out.hypoResult=res;
+ const exit=num('sfHypoExit');
+ if(res==='exit'&&exit!=null)out.hypoExitPrice=exit;
+ const entry=num('sfHypoEntry');
+ if(entry!=null)out.hypoEntryPrice=entry;
+ const comm=num('sfCommission');
+ if(comm!=null)out.commission=Math.abs(comm);
+ return out;
+}
+// Setup tak, jak ho okno právě má (bez uložení) – pro živý náhled.
+function setupFromForm(){
+ const num=id=>{const v=$(id).value;return v!==''&&Number.isFinite(Number(v))?Number(v):null};
+ const tick=id=>{const v=tickInputValue(id);return v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Math.abs(Number(v)):null};
+ return {recordType:'SETUP_ONLY',instrument:$('sfInstrument').value.trim(),side:$('sfSide').value,
+  plannedEntryPrice:num('sfPlannedEntry'),slPrice:num('sfSl'),missedByTicks:tick('sfMissedBy'),maxFavorableTicks:tick('sfMaxFav'),
+  targetLevel1:{price:num('sfTarget1Price')},...readSetupHypoFields()};
+}
+function setupHypoSummary(d,instrument){
+ if(d.missing)return '';
+ const pts=Math.round(d.points*100)/100;
+ return `${pts>0?'+':''}${pts} b · ${d.pnl>0?'+':''}${money(d.pnl)}${d.r!=null?` · ${d.r>0?'+':''}${d.r.toFixed(2)} R`:''}`;
+}
+function renderSetupHypoPreview(){
+ if(!$('sfHypoPreview'))return;
+ const s=setupFromForm();
+ const d=FJSetupHypo.hypoDetail(s,setupHypoEnv(s));
+ if($('sfHypoExitField'))$('sfHypoExitField').style.display=$('sfHypoResult').value==='exit'?'':'none';
+ $('sfHypoEntryHint').textContent=d.entryDerived!=null?`Dopočet: ${d.entryDerived}${s.missedByTicks?` (plán ${s.side==='short'?'−':'+'} minuto o ${s.missedByTicks} t)`:''}${d.entryManual?' – přepsáno ručně':''}`:'';
+ $('sfCommissionHint').textContent=d.commissionDerived!=null?`Dopočet: ${money(d.commissionDerived)} (šablona × kontrakty)${d.commissionManual?' – přepsáno ručně':''}`:'Výchozí komise instrumentu není v šabloně – prázdné = 0.';
+ const resLabel={target:'cíl',stoploss:'stop loss',breakeven:'break-even',exit:'výstup na ceně'}[d.result]||'';
+ $('sfHypoPreview').innerHTML=d.missing
+  ?`Hypotetický obchod nejde spočítat: ${esc(d.missing)}. Do statistik se nezapočte.`
+  :`<b>≈ ${esc(setupHypoSummary(d))}</b> · ${esc(resLabel)}${d.resultManual?'':' (dopočet)'} · vstup ${esc(d.entry)} → výstup ${esc(d.exit)} · ${esc(d.contracts)} kontr.`;
+}
+for(const id of ['sfInstrument','sfSide','sfPlannedEntry','sfSl','sfTarget1Price','sfMissedBy','sfMaxFav','sfContracts','sfHypoResult','sfHypoExit','sfHypoEntry','sfCommission'])
+ if($(id)){$(id).addEventListener('input',renderSetupHypoPreview);$(id).addEventListener('change',renderSetupHypoPreview)}
 function syncSfSkippedReason(){
  if($('sfSkippedReasonField'))$('sfSkippedReasonField').style.display=$('sfFill').value==='SKIPPED'?'':'none';
 }
@@ -8292,6 +8392,7 @@ async function saveSetupRecord(){
  const maxLevel=FJTaxonomy.sanitizeSingle('TARGET_LEVEL',$('sfMaxLevel').value);
  if(maxLevel)rec.maxLevel=maxLevel;
  applySkippedReason(rec,rec.fillStatus,$('sfSkippedReason').value);
+ Object.assign(rec,readSetupHypoFields());
  await commitJournal(journal=>{
   const rows=Array.isArray(journal.trades)?journal.trades:(journal.trades=[]);
   const idx=rows.findIndex(t=>t.id===id);

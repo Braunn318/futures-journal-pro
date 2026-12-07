@@ -2,6 +2,13 @@
 
 All notable changes are logged here (one file, newest first).
 
+## 4.8.109 - 2026-12-07
+- Added: Setup bez vstupu se s přepínačem „včetně no fill obchodů“ (u vědomě vynechaného „včetně vědomě vynechaných“) započítá do P/L, equity, win rate, expectancy, součtu dne, Přehledu účtu, Kalendáře, Reportů i podílu instrumentů jako hypotetický obchod – bez převodu na celý obchod. Bez přepínače vše jako dřív (u dne „mimo: …“).
+- Added: okno Setup bez vstupu – blok „Hypotetický výsledek“: Kontrakty (výchozí 1), Výsledek (dopočítat / cíl / stop loss / break-even / výstup na ceně), Cena výstupu, Hypotetický vstup a Komise (prázdné = dopočet, jde přepsat ručně) a živý náhled „≈ body · $ · R“. Nic se nesimuluje ze svíček.
+- Added: hypotetický vstup = plánovaná cena posunutá o „Minuto o“ ticků směrem k trhu (long +, short −) – tam, kam cena skutečně došla. Dopočtený výsledek jen „cíl“, když „Max. pohyb ve směru“ došel na cenu cíle 1; stop loss se volí ručně. Setup bez určitelného výsledku se nezapočte a v Deníku má „výsledek neurčen“.
+- Added: řádek setupu v Deníku (karty i kompaktní) ukazuje „≈ +6 b · +$60.00 · +1.71 R (cíl)“. „Vyplnit jako obchod“ předvyplní hypotetický vstup, výstup, výsledek, body a kontrakty.
+- Dopočty se neukládají (app/setup-hypo.js, počítá se při čtení); u setupu se ukládá jen ruční vstup (contracts, hypoResult, hypoExitPrice, hypoEntryPrice, commission). Fill rate a risk management beze změny.
+
 ## 4.8.108 - 2026-12-05
 - Fixed: swing – „Objem výstupů > objem“ u obchodu ze dvou pozic zavřených naráz za stejnou cenu (USDCHF 24. 11.). Uložení formuláře dávalo oběma výstupům id dealu první pozice, synchronizace pak výstup druhé pozice přidala znovu. Řádek výstupu teď nese id své nohy, párování je 1 : 1.
 - Fixed: zdvojený výstup v už uloženém deníku se při otevření swing deníku odebere sám (jen kopie se stejným obsahem jako výstup jiné pozice; nic jiného se nemaže). Před opravou záloha deníku (safety-backups, „pred-opravou-noh“).
