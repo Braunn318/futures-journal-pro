@@ -143,6 +143,7 @@
 
     // 5 Instrumenty a účty
     { id: 'accountBasics', group: 'account', name: 'Počáteční stav, měna a kurz USD / CZK', desc: 'Základ equity tohoto deníku a přepočet do CZK.', old: 'Obecné → Účet', ids: ['startingBalance', 'currency', 'usdCzkRate', 'saveSettings'] },
+    { id: 'balanceAdjustments', group: 'account', name: 'Úpravy zůstatku', desc: 'Ruční korekce aktuálního stavu účtu (datum, ± částka, komentář); nezapočítá se do statistik ani exportů.', old: 'nové (4.8.109)', ids: ['balanceAdjBox', 'balanceAdjDate', 'balanceAdjAmount', 'balanceAdjComment', 'balanceAdjAdd', 'balanceAdjCancel', 'balanceAdjList'] },
     { id: 'templates', group: 'templates', name: 'Šablony podle instrumentu', desc: 'Plán, hodnota bodu, tick, komise, max. SL, komentář.', old: 'Šablony', ids: ['templateList', 'tplNewInstrument', 'tplNewPlan', 'tplNewPointValue', 'tplNewTickSize', 'tplNewCommission', 'tplNewMaxSl', 'tplNewComment', 'addTemplate'] },
     { id: 'swingDeleted', group: 'templates', name: 'Smazané z cTraderu (swing)', desc: 'Pozice a limitky smazané ze swing deníku; povolit jejich nové načtení z cTraderu.', old: 'nové (4.8.107)', ids: ['swingDeletedBox'] },
     { id: 'connectorCommission', group: 'templates', advanced: true, name: 'Komise u nových importovaných obchodů', desc: 'Ze šablony, nebo nahlášená konektorem.', old: 'Šablony', ids: ['useConnectorCommission', 'saveConnectorCommissionSetting'] },

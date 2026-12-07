@@ -1251,6 +1251,17 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <div class="field" style="margin-top:12px"><label>Hlavní měna</label><input id="currency" value="USD" disabled></div>
           <div class="field" style="margin-top:12px"><label>Kurz USD/CZK</label><input id="usdCzkRate" type="number" min="0.01" step="0.01" value="23.00"><div class="sub">Částky zadávej v USD. Pod nimi se automaticky zobrazí orientační přepočet v CZK.</div></div>
           <button class="btn primary" id="saveSettings" style="margin-top:14px">Uložit nastavení</button>
+          <div id="balanceAdjBox" style="margin-top:18px;border-top:1px solid var(--line,rgba(127,127,127,.25));padding-top:12px">
+            <h4 style="margin:0 0 4px">Úpravy zůstatku</h4>
+            <div class="sub">Opraví jen aktuální stav účtu (např. chyba, kterou už nechceš dohledávat). Do statistik, win rate, RRR, equity, kalendáře ani exportů se nezapočítá.</div>
+            <div class="formgrid" style="margin-top:8px;grid-template-columns:150px 140px 1fr auto;align-items:end">
+              <div class="field"><label>Datum</label><input type="date" id="balanceAdjDate"></div>
+              <div class="field"><label>Částka ($, ±)</label><input type="number" id="balanceAdjAmount" step="0.01" placeholder="-125.50"></div>
+              <div class="field"><label>Komentář</label><input id="balanceAdjComment" placeholder="Proč úprava"></div>
+              <div><button class="btn primary" id="balanceAdjAdd">Přidat úpravu</button> <button class="btn" id="balanceAdjCancel" style="display:none">Zrušit úpravu</button></div>
+            </div>
+            <div id="balanceAdjList" style="margin-top:10px"></div>
+          </div>
         </details>
         <details class="card settings-card" data-card="templates">
           <summary><svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Šablony podle instrumentu</h3></summary>
@@ -1842,6 +1853,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 <script src="points.js"></script>
 <script src="context.js"></script>
 <script src="setup-hypo.js"></script>
+<script src="balance-adjust.js"></script>
 <script src="trade-map.js"></script>
 <script src="settings-registry.js"></script>
 <script src="swing.js"></script>
@@ -2775,6 +2787,10 @@ async function load(){
  calendarAllTrades=null;
  const saved=await getAll('settings');
  if(saved.length) settings={...settings,...saved[0].value};
+ // Úpravy zůstatku patří jen tomuto deníku – po přepnutí deníku nesmí zůstat
+ // seznam z předchozího (sloučení výše by ho jinak ponechalo).
+ const savedAdj=saved.length?saved[0].value?.balanceAdjustments:undefined;
+ settings.balanceAdjustments=Array.isArray(savedAdj)?savedAdj:[];
  if(!Array.isArray(settings.templates))settings.templates=[];
  if(!settings.risk||typeof settings.risk!=='object')settings.risk={};
  // Jednorázová migrace ze starého jednoduchého denního limitu, pokud nový ještě nebyl nastaven.
@@ -2804,6 +2820,7 @@ function fillSettings(){
  $('riskProfitTargetPerDay').value=r.profitTargetPerDay||'';
  if($('useConnectorCommission'))$('useConnectorCommission').value=settings.useConnectorCommission===true?'ano':'ne';
  renderTemplateList();
+ if(typeof renderBalanceAdjustments==='function')renderBalanceAdjustments();
  renderTaxonomyEditor();
  renderTaxonomyTransfer();
  renderUserGroupsCard();
@@ -3372,10 +3389,27 @@ function computeOverallStats(rows,include=currentInclude()){
   unknownSide:rows.filter(t=>t.side!=='long'&&t.side!=='short').length
  };
 }
-function renderKpiStrip(total,balance,stats){
+// Úpravy zůstatku (app/balance-adjust.js): jen v nastavení deníku, nikdy v
+// trades – mění pouze „Aktuální stav účtu“, ve stejném datovém rozsahu jako
+// P/L Přehledu (bez filtru všechny).
+function balanceAdjustmentRange(){
+ let f=null;try{if(typeof accountOverviewInitialized!=='undefined'&&accountOverviewInitialized&&typeof readOverviewFilters==='function')f=readOverviewFilters()}catch{}
+ if(!f)return {};
+ if(f.mode==='day'&&f.day)return {from:f.day,to:f.day};
+ if(f.mode==='interval')return {from:f.from||'',to:f.to||''};
+ return {};
+}
+function balanceAdjustmentTotal(){
+ if(typeof FJBalanceAdj==='undefined')return {sum:0,count:0};
+ const list=settings.balanceAdjustments, r=balanceAdjustmentRange();
+ return {sum:FJBalanceAdj.sumAdjustments(list,r),count:FJBalanceAdj.countAdjustments(list,r)};
+}
+function renderKpiStrip(total,balance,stats,adj){
  if($('kpiStart'))$('kpiStart').innerHTML=money(Number(settings.startingBalance)||0);
  if($('kpiNet')){$('kpiNet').innerHTML=(total>=0?'+':'')+money(total);$('kpiNet').className='kpi-value '+(total>=0?'pos':'neg')}
- if($('accountValue'))$('accountValue').innerHTML=money(balance);
+ if($('accountValue')){
+  $('accountValue').innerHTML=money(balance)+(adj&&adj.sum?`<div class="sub" style="font-size:11px;font-weight:500" title="Počet úprav zůstatku: ${adj.count} (Nastavení → Účet tohoto deníku)">vč. úprav zůstatku ${adj.sum>0?'+':''}${money(adj.sum)}</div>`:'');
+ }
  if($('kpiWinrate'))$('kpiWinrate').textContent=(stats.winRate*100).toFixed(1)+' %';
  if($('kpiPf'))$('kpiPf').textContent=stats.profitFactor===Infinity?'∞':stats.profitFactor.toFixed(2);
 }
@@ -3579,8 +3613,9 @@ function renderDashboard(rows=trades,setups=setupRecords){
  renderGroupStats('skippedStatsBox','skipped',computeGroupStats(perfInput,'skipped'));
  renderSetupStats(computeSetupStats([...allTrades,...(Array.isArray(setups)?setups.filter(isSetupRecord):[])]));
  const stats=computeOverallStats(safeRows);
- const total=stats.netPnl, balance=Number(settings.startingBalance)+total;
- renderKpiStrip(total,balance,stats);
+ const adj=typeof balanceAdjustmentTotal==='function'?balanceAdjustmentTotal():{sum:0,count:0};
+ const total=stats.netPnl, balance=Number(settings.startingBalance)+total+adj.sum;
+ renderKpiStrip(total,balance,stats,adj);
  renderOverallStatsList(stats);
  renderTopInstruments(safeRows);
  renderTradeStatsTable(stats);
@@ -8453,6 +8488,65 @@ $('addEmptyDay').onclick=()=>{
 $('prevMonth').onclick=()=>{calendarDate=new Date(calendarDate.getFullYear(),calendarDate.getMonth()-1,1);renderCalendar()};
 $('nextMonth').onclick=()=>{calendarDate=new Date(calendarDate.getFullYear(),calendarDate.getMonth()+1,1);renderCalendar()};
 $('saveSettings').onclick=async()=>{await persistSettings({startingBalance:Number($('startingBalance').value)||0,currency:'USD',usdCzkRate:Number($('usdCzkRate').value)||23});showToast('Nastavení uloženo.')};
+// Úpravy zůstatku (app/balance-adjust.js) – ukládají se hned do nastavení deníku.
+let balanceAdjEditId=null;
+function resetBalanceAdjForm(){
+ balanceAdjEditId=null;
+ if($('balanceAdjDate'))$('balanceAdjDate').value=localDateStr();
+ if($('balanceAdjAmount'))$('balanceAdjAmount').value='';
+ if($('balanceAdjComment'))$('balanceAdjComment').value='';
+ if($('balanceAdjAdd'))$('balanceAdjAdd').textContent='Přidat úpravu';
+ if($('balanceAdjCancel'))$('balanceAdjCancel').style.display='none';
+}
+function renderBalanceAdjustments(){
+ const box=$('balanceAdjList');if(!box)return;
+ if(!balanceAdjEditId&&$('balanceAdjDate')&&!$('balanceAdjDate').value)$('balanceAdjDate').value=localDateStr();
+ const raw=Array.isArray(settings.balanceAdjustments)?settings.balanceAdjustments:[];
+ const list=FJBalanceAdj.normalizeList(raw).reverse();
+ if(!list.length){box.innerHTML='<div class="sub">Zatím žádná úprava.</div>';return}
+ const sum=FJBalanceAdj.sumAdjustments(raw);
+ box.innerHTML=list.map(x=>`<div class="balance-adj-row" style="display:grid;grid-template-columns:110px 120px 1fr auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line,rgba(127,127,127,.15))">
+  <div>${esc(x.date)}</div>
+  <div class="${x.amount>=0?'pos':'neg'}" style="font-weight:700">${x.amount>0?'+':''}${money(x.amount)}</div>
+  <div class="sub" style="overflow-wrap:anywhere">${esc(x.comment||'—')}</div>
+  <div style="white-space:nowrap"><button class="btn" data-badj-edit="${esc(x.id)}">Upravit</button> <button class="btn" data-badj-del="${esc(x.id)}">Smazat</button></div>
+ </div>`).join('')+`<div style="margin-top:8px;font-weight:700">Součet úprav: <span class="${sum>=0?'pos':'neg'}">${sum>0?'+':''}${money(sum)}</span></div>`;
+ box.querySelectorAll('[data-badj-edit]').forEach(b=>b.onclick=()=>{
+  const x=raw.find(r=>r&&r.id===b.dataset.badjEdit);if(!x)return;
+  balanceAdjEditId=x.id;
+  $('balanceAdjDate').value=x.date||'';$('balanceAdjAmount').value=x.amount??'';$('balanceAdjComment').value=x.comment||'';
+  $('balanceAdjAdd').textContent='Uložit úpravu';$('balanceAdjCancel').style.display='';
+  $('balanceAdjAmount').focus();
+ });
+ box.querySelectorAll('[data-badj-del]').forEach(b=>b.onclick=async()=>{
+  const x=raw.find(r=>r&&r.id===b.dataset.badjDel);if(!x)return;
+  const ok=await showConfirm(`Smazat úpravu zůstatku ${x.date} (${x.amount>0?'+':''}${money(x.amount)})${x.comment?` – „${x.comment}“`:''}?\n\nAktuální stav účtu se o tuto částku vrátí.`,{ok:'Smazat'});
+  if(!ok)return;
+  if(balanceAdjEditId===x.id)resetBalanceAdjForm();
+  await persistSettings({balanceAdjustments:raw.filter(r=>!(r&&r.id===x.id))});
+  renderBalanceAdjustments();
+  showToast('Úprava zůstatku smazána.');
+ });
+}
+$('balanceAdjAdd').onclick=async()=>{
+ const entry={date:$('balanceAdjDate').value,amount:$('balanceAdjAmount').value,comment:$('balanceAdjComment').value.trim()};
+ const err=FJBalanceAdj.validateEntry(entry);
+ if(err){showToast(err);return}
+ const raw=Array.isArray(settings.balanceAdjustments)?settings.balanceAdjustments:[];
+ const amount=FJBalanceAdj.amountOf(entry.amount);
+ let next;
+ if(balanceAdjEditId&&raw.some(r=>r&&r.id===balanceAdjEditId)){
+  next=raw.map(r=>r&&r.id===balanceAdjEditId?{...r,date:entry.date,amount,comment:entry.comment,updatedAt:new Date().toISOString()}:r);
+ }else{
+  next=[...raw,{id:'badj-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:entry.date,amount,comment:entry.comment,createdAt:new Date().toISOString()}];
+ }
+ const edited=!!balanceAdjEditId;
+ resetBalanceAdjForm();
+ await persistSettings({balanceAdjustments:next});
+ renderBalanceAdjustments();
+ showToast(edited?'Úprava zůstatku uložena.':'Úprava zůstatku přidána.');
+};
+$('balanceAdjCancel').onclick=()=>resetBalanceAdjForm();
 if($('changePassword'))$('changePassword').onclick=()=>{
  if(!window.FJAuth){showToast('Změna hesla není v tomto prostředí dostupná.');return}
  if(!window.FJAuth.hasPassword()){showToast('Zatím není nastavené žádné heslo.');return}
