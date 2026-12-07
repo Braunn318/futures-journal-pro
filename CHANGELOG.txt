@@ -7,6 +7,8 @@ All notable changes are logged here (one file, newest first).
 - Added: okno Setup bez vstupu – blok „Hypotetický výsledek“: Kontrakty (výchozí 1), Výsledek (dopočítat / cíl / stop loss / break-even / výstup na ceně), Cena výstupu, Hypotetický vstup a Komise (prázdné = dopočet, jde přepsat ručně) a živý náhled „≈ body · $ · R“. Nic se nesimuluje ze svíček.
 - Added: hypotetický vstup = plánovaná cena posunutá o „Minuto o“ ticků směrem k trhu (long +, short −) – tam, kam cena skutečně došla. Dopočtený výsledek jen „cíl“, když „Max. pohyb ve směru“ došel na cenu cíle 1; stop loss se volí ručně. Setup bez určitelného výsledku se nezapočte a v Deníku má „výsledek neurčen“.
 - Added: řádek setupu v Deníku (karty i kompaktní) ukazuje „≈ +6 b · +$60.00 · +1.71 R (cíl)“. „Vyplnit jako obchod“ předvyplní hypotetický vstup, výstup, výsledek, body a kontrakty.
+- Changed (test.2): když se setup nezapočte, okno vypíše přesně proč – které pole chybí jmenovitě, nebo kam došel max. pohyb oproti cíli 1 (s čísly). Ceny, které nesedí se směrem (SL / cíl na špatné straně vstupu, plánovaný vstup za SL), ukáže jako ⚠ upozornění. Štítek v Deníku má krátký důvod („nezapočteno: vyber výsledek“), plné znění v tooltipu.
+- Changed (test.2): komise v okně setupu jako u obchodu – hodnota přímo v poli (šablona × kontrakty), přepočte se při změně kontraktů / instrumentu, jde přepsat. Nápověda „minuto o …“ v jednotce podle přepínače ticky / body.
 - Dopočty se neukládají (app/setup-hypo.js, počítá se při čtení); u setupu se ukládá jen ruční vstup (contracts, hypoResult, hypoExitPrice, hypoEntryPrice, commission). Fill rate a risk management beze změny.
 
 ## 4.8.108 - 2026-12-05

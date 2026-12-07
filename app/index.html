@@ -2269,7 +2269,8 @@ function performanceRecords(rows,include=currentInclude()){
 // se při čtení z cen setupu (FJSetupHypo), nic se neukládá. Setup, u kterého
 // výsledek nejde určit, se vynechá. Swing setupy sem nepatří.
 function setupHypoEnv(s){
- return {tickSize:getTickSizeForInstrument(s.instrument),pointValue:getPointValueForInstrument(s.instrument),commissionPerContract:getDefaultCommissionForInstrument(s.instrument)};
+ return {tickSize:getTickSizeForInstrument(s.instrument),pointValue:getPointValueForInstrument(s.instrument),commissionPerContract:getDefaultCommissionForInstrument(s.instrument),
+  fmtDist:t=>typeof distText==='function'?distText(t,s.instrument):t+' t'};
 }
 function setupHypoRecords(rows){
  if(typeof FJSetupHypo==='undefined'||!Array.isArray(rows))return [];
@@ -5469,14 +5470,21 @@ function dayThumbsHTML(date){
 }
 // Řádek setupu bez exekuce: jiné pozadí a ikona, ať se nepletou s obchody.
 // „≈ +$32,50 (cíl)“ / „výsledek neurčen“ – hypotetický výsledek setupu.
+// Krátký důvod do štítku; plné znění je v tooltipu a v okně setupu.
+function setupHypoShortReason(d){
+ const p=d.problems[0]||{};
+ const map={side:'chybí směr',entry:'chybí plánovaný vstup',tick:'neznámý tick instrumentu',pointValue:'neznámá hodnota bodu',exit:p.text,result:'vyber výsledek'};
+ return 'nezapočteno: '+(map[p.code]||p.text||'');
+}
 function setupHypoPillHTML(s){
  if(typeof FJSetupHypo==='undefined')return '';
  const d=FJSetupHypo.hypoDetail(s,setupHypoEnv(s));
  const groupOn=s.fillStatus==='SKIPPED'?includeSkipped:includeNoFill;
  const sw=s.fillStatus==='SKIPPED'?'včetně vědomě vynechaných':'včetně no fill obchodů';
- if(d.missing)return ` <span class="pill hypo-pill" title="Hypotetický výsledek nejde spočítat: ${esc(d.missing)}. Doplň ho v „Upravit“.">výsledek neurčen</span>`;
+ const warn=d.warnings.length?' Upozornění: '+d.warnings.join('; ')+'.':'';
+ if(d.missing)return ` <span class="pill hypo-pill" title="Do statistik se nezapočte: ${esc(d.missing.replace(/.$/,''))}.${esc(warn)} Doplň v „Upravit“.">${esc(setupHypoShortReason(d))}</span>`;
  const label={target:'cíl',stoploss:'SL',breakeven:'BE',exit:'výstup'}[d.result]||'';
- return ` <span class="pill hypo-pill ${d.pnl>=0?'pos':'neg'}" title="Hypotetický obchod: vstup ${esc(d.entry)} → výstup ${esc(d.exit)}, ${esc(d.contracts)} kontr.${d.resultManual?'':' Výsledek dopočten z max. pohybu.'} ${groupOn?'Započítán do statistik.':'Do statistik jen s přepínačem „'+sw+'“.'}">≈ ${esc(setupHypoSummary(d))} (${label})</span>`;
+ return ` <span class="pill hypo-pill ${d.pnl>=0?'pos':'neg'}" title="Hypotetický obchod: vstup ${esc(d.entry)} → výstup ${esc(d.exit)}, ${esc(d.contracts)} kontr.${d.resultManual?'':' Výsledek dopočten z max. pohybu.'} ${groupOn?'Započítán do statistik.':'Do statistik jen s přepínačem „'+sw+'“.'}${esc(warn)}">${d.warnings.length?'⚠ ':''}≈ ${esc(setupHypoSummary(d))} (${label})</span>`;
 }
 function setupRowHTML(s){
  const side=sideMeta(s.side)?.text||'';
@@ -8311,6 +8319,7 @@ function openSetupModal(rec){
  renderChipGrid('sfEntryLevels','ENTRY_LEVEL',s.entryLevels);
  renderChipGrid('sfOfConfirm','OF_CONFIRM',s.ofConfirm);
  for(const [id,val] of [['sfContracts',s.contracts],['sfHypoExit',s.hypoExitPrice],['sfHypoEntry',s.hypoEntryPrice],['sfCommission',s.commission]])$(id).value=val!=null?val:'';
+ if(s.commission==null||s.commission==='')applySetupTemplateCommission();
  $('sfHypoResult').value=FJSetupHypo.RESULTS.includes(s.hypoResult)?s.hypoResult:'';
  renderSetupHypoPreview();
  $('setupModal').classList.add('open');
@@ -8350,13 +8359,24 @@ function renderSetupHypoPreview(){
  const s=setupFromForm();
  const d=FJSetupHypo.hypoDetail(s,setupHypoEnv(s));
  if($('sfHypoExitField'))$('sfHypoExitField').style.display=$('sfHypoResult').value==='exit'?'':'none';
- $('sfHypoEntryHint').textContent=d.entryDerived!=null?`Dopočet: ${d.entryDerived}${s.missedByTicks?` (plán ${s.side==='short'?'−':'+'} minuto o ${s.missedByTicks} t)`:''}${d.entryManual?' – přepsáno ručně':''}`:'';
- $('sfCommissionHint').textContent=d.commissionDerived!=null?`Dopočet: ${money(d.commissionDerived)} (šablona × kontrakty)${d.commissionManual?' – přepsáno ručně':''}`:'Výchozí komise instrumentu není v šabloně – prázdné = 0.';
+ $('sfHypoEntryHint').textContent=d.entryDerived!=null?`Dopočet: ${d.entryDerived}${s.missedByTicks?` (plán ${s.plannedEntryPrice} ${s.side==='short'?'−':'+'} minuto o ${distText(s.missedByTicks,s.instrument)})`:''}${d.entryManual?' – přepsáno ručně':''}`:'';
+ const per=getDefaultCommissionForInstrument(s.instrument);
+ $('sfCommissionHint').textContent=per!=null?`Šablona: ${money(per)} × ${d.contracts} kontr. = ${money(d.commissionDerived)}`:`Výchozí komise${s.instrument?' pro '+s.instrument:''} není v šabloně – vyplň ji ručně.`;
  const resLabel={target:'cíl',stoploss:'stop loss',breakeven:'break-even',exit:'výstup na ceně'}[d.result]||'';
- $('sfHypoPreview').innerHTML=d.missing
-  ?`Hypotetický obchod nejde spočítat: ${esc(d.missing)}. Do statistik se nezapočte.`
-  :`<b>≈ ${esc(setupHypoSummary(d))}</b> · ${esc(resLabel)}${d.resultManual?'':' (dopočet)'} · vstup ${esc(d.entry)} → výstup ${esc(d.exit)} · ${esc(d.contracts)} kontr.`;
+ const warn=d.warnings.length?`<div class="sub" style="color:var(--orange,#f0a020)">⚠ ${d.warnings.map(esc).join('<br>⚠ ')}</div>`:'';
+ $('sfHypoPreview').innerHTML=(d.missing
+  ?`<b>Do statistik se nezapočte:</b><ul style="margin:4px 0 0 18px">${d.problems.map(p=>`<li>${esc(p.text)}</li>`).join('')}</ul>`
+  :`<b>≈ ${esc(setupHypoSummary(d))}</b> · ${esc(resLabel)}${d.resultManual?'':' (dopočet)'} · vstup ${esc(d.entry)} → výstup ${esc(d.exit)} · ${esc(d.contracts)} kontr.`)+warn;
 }
+// Komise jako u obchodu (applyTemplateCommission): hodnota přímo v poli =
+// výchozí komise šablony × kontrakty, přepočte se při změně kontraktů /
+// instrumentu; ruční hodnotu jde kdykoli přepsat a uloží se.
+function applySetupTemplateCommission(){
+ const per=getDefaultCommissionForInstrument($('sfInstrument').value.trim());
+ const v=$('sfContracts').value,c=v!==''&&Number(v)>0?Number(v):1;
+ if(per!=null)$('sfCommission').value=Math.round(Math.abs(per)*c*100)/100;
+}
+for(const id of ['sfContracts','sfInstrument'])if($(id))$(id).addEventListener('input',()=>{applySetupTemplateCommission();renderSetupHypoPreview()});
 for(const id of ['sfInstrument','sfSide','sfPlannedEntry','sfSl','sfTarget1Price','sfMissedBy','sfMaxFav','sfContracts','sfHypoResult','sfHypoExit','sfHypoEntry','sfCommission'])
  if($(id)){$(id).addEventListener('input',renderSetupHypoPreview);$(id).addEventListener('change',renderSetupHypoPreview)}
 function syncSfSkippedReason(){

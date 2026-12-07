@@ -111,3 +111,52 @@ test('performanceRecords: opakované volání nezdvojí, převedený setup se ne
   assert.equal(rows.length, 2, 'setup se stejným id jako obchod se nepřidá');
   assert.deepEqual(plain(r.performanceRecords(rows, inc).map(t => t.id)), ['t1', 'nf']);
 });
+
+// ------------------------------------------- přesné hlášky (4.8.109-test.2)
+
+test('hlášky: chybějící pole jmenovitě', () => {
+  const d = H.hypoDetail(setup({ side: '', plannedEntryPrice: null, targetLevel1: null }), ES);
+  const texts = d.problems.map(p => p.text);
+  assert.ok(texts.includes('chybí Směr'));
+  assert.ok(texts.includes('chybí Plánovaná cena vstupu'));
+  assert.ok(texts.some(t => t.includes('chybí Max. pohyb ve směru, Cena cílové hladiny 1, Plánovaná cena vstupu')), texts.join(' | '));
+  const ex = H.hypoDetail(setup({ hypoResult: 'exit' }), ES);
+  assert.deepEqual(ex.problems.map(p => p.text), ['chybí Cena výstupu']);
+  const pv = H.hypoDetail(setup({ hypoResult: 'target' }), { tickSize: 0.25 });
+  assert.match(pv.missing, /neznámá hodnota bodu pro ES/);
+});
+
+test('hlášky: dopočet cíle nevyšel – s čísly a jednotkou z fmtDist', () => {
+  // Případ uživatele 2026-12-07: short, plán 7422.75 (překlep), max. pohyb 248 t = 62 b.
+  const s = setup({ instrument: 'MES', side: 'short', plannedEntryPrice: 7422.75, slPrice: 7250.5,
+    targetLevel1: { price: 7233.25 }, missedByTicks: 8, maxFavorableTicks: 248, hypoEntryPrice: 7232.75 });
+  const d = H.hypoDetail(s, { ...ES, fmtDist: t => (t * 0.25) + ' b' });
+  assert.equal(d.problems.length, 1);
+  assert.equal(d.problems[0].text,
+    'max. pohyb 62 b od plánovaného vstupu 7422.75 došel na 7360.75 – cíl 1 (7233.25) nedosažen. Vyber výsledek ručně.');
+  assert.ok(d.warnings.some(w => w.includes('cíl 1 7233.25 má být pod vstupem 7232.75')), d.warnings.join(' | '));
+  assert.ok(d.warnings.some(w => w.includes('Plánovaná cena vstupu 7422.75 je na špatné straně SL 7250.5')));
+});
+
+test('varování směru nezastaví výpočet', () => {
+  const t = H.hypoTrade(setup({ slPrice: 7001, hypoResult: 'stoploss' }), ES);
+  assert.ok(t, 'spočítá se');
+  const d = H.hypoDetail(setup({ slPrice: 7001, hypoResult: 'stoploss' }), ES);
+  assert.deepEqual(d.warnings, ['long: SL 7001 má být pod vstupem 7000']);
+  assert.deepEqual(H.hypoDetail(setup({ maxFavorableTicks: 16 }), ES).warnings, [], 'správné ceny = bez varování');
+});
+
+test('komise v okně setupu: šablona × kontrakty přímo do pole', () => {
+  const vals = { sfInstrument: 'MES', sfContracts: '2', sfCommission: '' };
+  const $ = id => ({ get value() { return vals[id]; }, set value(v) { vals[id] = String(v); } });
+  const r = loadRenderer(['applySetupTemplateCommission'], { $, getDefaultCommissionForInstrument: () => 1.9 });
+  r.applySetupTemplateCommission();
+  assert.equal(vals.sfCommission, '3.8');
+  vals.sfContracts = '';
+  r.applySetupTemplateCommission();
+  assert.equal(vals.sfCommission, '1.9', 'prázdné kontrakty = 1');
+  const none = loadRenderer(['applySetupTemplateCommission'], { $, getDefaultCommissionForInstrument: () => null });
+  vals.sfCommission = '7';
+  none.applySetupTemplateCommission();
+  assert.equal(vals.sfCommission, '7', 'bez šablony se ruční hodnota nemění');
+});
