@@ -91,7 +91,7 @@ test('evaluateDayRisk: setupy se nepočítají do limitů ani počítadel', () =
     assert.deepEqual(plain(withSetups), plain(without), date);
   }
   const dayOnlySetup = r.evaluateDayRisk('2026-09-04', {}, MIXED);
-  assert.deepEqual(plain(dayOnlySetup), { violations: [], achievements: [] }, 'den jen se setupem není obchodní den');
+  assert.deepEqual(plain(dayOnlySetup), { violations: [], achievements: [], reached: [], stop: false }, 'den jen se setupem není obchodní den');
 });
 
 // ------------------------------------------------------------ 3. statistiky

@@ -2,6 +2,12 @@
 
 All notable changes are logged here (one file, newest first).
 
+## 4.8.110 - 2026-12-12
+- Changed: Kalendář rozlišuje dosažený a porušený limit řízení rizika. Porušeno (limit překročen) = červený rámeček + ikona porušení pravidla; dosaženo a dodrženo (limit přesně naplněn) = žlutý rámeček se slabší opacity. Dřív se jako porušení hlásilo už dosažení celkového limitu obchodů a limitu profit obchodů za den (např. 4 obchody při limitu 4).
+- Added: ikona STOP v kalendáři, když je dosažen (nebo překročen) limit S/L za den nebo max. denní ztráta.
+- Added: Nastavení → Limity a pravidla účtu – tolerance max. denní ztráty pod a nad limitem. Ztráta od „limit − tolerance pod“ do „limit + tolerance nad“ = dosažení (žlutě, STOP), větší ztráta = porušení (červeně). Prázdné = 0.
+- Changed: upozornění dne (Přehled účtu, detail dne v Kalendáři) ukazuje dosažený limit žlutě, porušení dál červeně. Max. celkový drawdown účtu beze změny (dosažení = porušení).
+
 ## 4.8.109 - 2026-12-07
 - Added (test.3): Úpravy zůstatku – Nastavení → Instrumenty a účty → Účet tohoto deníku. Ruční korekce stavu účtu (datum, ± částka, komentář), když chybu už nechceš dohledávat; jde upravit i smazat. Mění jen „Aktuální stav účtu“ v Přehledu (ve stejném datovém rozsahu jako P/L, pod částkou řádek „vč. úprav zůstatku ±X“). Do win rate, RRR, P/L, equity, drawdownu, risk limitů, kalendáře, seznamu obchodů ani CSV / AI exportu se nezapočítá. Futures i swing deník. Ukládá se do nastavení deníku (`balanceAdjustments`), záloha deníku ji obsahuje; „Obnovit výchozí“ ji nemaže. V režimu „Všechny deníky“ se bere (stejně jako počáteční stav) aktivní deník.
 - Added: Setup bez vstupu se s přepínačem „včetně no fill obchodů“ (u vědomě vynechaného „včetně vědomě vynechaných“) započítá do P/L, equity, win rate, expectancy, součtu dne, Přehledu účtu, Kalendáře, Reportů i podílu instrumentů jako hypotetický obchod – bez převodu na celý obchod. Bez přepínače vše jako dřív (u dne „mimo: …“).
