@@ -1300,6 +1300,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <div class="field" style="margin-top:12px"><label>Tolerance denní ztráty nad limitem (v měně účtu)</label><input type="number" id="riskDailyLossTolAbove" min="0" step="0.01" placeholder="např. 50"><div class="sub">Až ztráta větší než „limit + tolerance“ je porušení pravidla (červeně). Prázdné = 0.</div></div>
           <div class="field" style="margin-top:12px"><label>Max. celkový drawdown účtu (v měně účtu)</label><input type="number" id="riskMaxTotalDrawdown" min="0" step="0.01" placeholder="např. 5000"><div class="sub">Propad od nejvyššího dosaženého stavu účtu (peak) k aktuálnímu stavu.</div></div>
           <div class="field" style="margin-top:12px"><label>Limit S/L za den (počet obchodů)</label><input type="number" id="riskMaxSlPerDay" min="0" step="1" placeholder="např. 3"></div>
+          <div class="field" style="margin-top:12px"><label>Limit S/L po sobě (v rámci dne)</label><input type="number" id="riskMaxConsecutiveSl" min="0" step="1" placeholder="např. 2"><div class="sub">Nejdelší série S/L za sebou podle času vstupu. Sérii přeruší jen ziskový obchod; break-even ji nepřeruší ani nezapočte.</div></div>
           <div class="field" style="margin-top:12px"><label>Celk. limit obchodů za den</label><input type="number" id="riskMaxTradesPerDay" min="0" step="1" placeholder="např. 6"></div>
           <div class="field" style="margin-top:12px"><label>Limit profit obchodů / den</label><input type="number" id="riskMaxProfitTradesPerDay" min="0" step="1" placeholder="např. 4"></div>
           <div class="field" style="margin-top:12px"><label>Profit target / den (v měně účtu)</label><input type="number" id="riskProfitTargetPerDay" min="0" step="0.01" placeholder="např. 800"><div class="sub">Nejde o porušení pravidla – den se v kalendáři zvýrazní zeleně jako splněný cíl.</div></div>
@@ -2819,6 +2820,7 @@ function fillSettings(){
  $('riskDailyLossTolAbove').value=r.dailyLossTolAbove||'';
  $('riskMaxTotalDrawdown').value=r.maxTotalDrawdown||'';
  $('riskMaxSlPerDay').value=r.maxSlPerDay||'';
+ $('riskMaxConsecutiveSl').value=r.maxConsecutiveSl||'';
  $('riskMaxTradesPerDay').value=r.maxTradesPerDay||'';
  $('riskMaxProfitTradesPerDay').value=r.maxProfitTradesPerDay||'';
  $('riskProfitTargetPerDay').value=r.profitTargetPerDay||'';
@@ -3373,6 +3375,13 @@ function evaluateDayRisk(date, drawdownByDate, rows=trades, include=currentInclu
  }
  if(r.maxTotalDrawdown && drawdownByDate && (drawdownByDate[date]||0)>=r.maxTotalDrawdown) violations.push(`Max. celkový drawdown účtu ${dualMoneyText(r.maxTotalDrawdown)}`);
  count(r.maxSlPerDay,slCount,'Limit S/L za den',true);
+ // Série S/L po sobě podle času vstupu; přeruší ji jen ziskový obchod.
+ if(r.maxConsecutiveSl){
+  const ordered=dayTrades.map((t,i)=>({t,i})).sort((a,b)=>String(a.t.entryTime||a.t.exitTime||'').localeCompare(String(b.t.entryTime||b.t.exitTime||''))||a.i-b.i);
+  let run=0,maxRun=0;
+  ordered.forEach(({t})=>{if(t.result==='stoploss'){run++;if(run>maxRun)maxRun=run}else if(t.result==='target')run=0});
+  count(r.maxConsecutiveSl,maxRun,'Limit S/L po sobě',true);
+ }
  count(r.maxTradesPerDay,tradesCount,'Celkový limit obchodů za den',false);
  count(r.maxProfitTradesPerDay,profitCount,'Limit profitabilních obchodů za den',false);
  if(r.profitTargetPerDay && dailyPnl>=r.profitTargetPerDay) achievements.push(`Splněn profit target ${dualMoneyText(r.profitTargetPerDay)}`);
@@ -7908,7 +7917,7 @@ function settingsDefaults(){
   },
   marketData:{marketVa:{controls:{marketVaPct:String(M.valueAreaPct)}},marketLiveRoots:{controls:{marketLiveRoots:''}}},
   account:{accountBasics:{controls:{startingBalance:'100000',usdCzkRate:'23'},save:'saveSettings'}},
-  risk:{risk:{controls:{riskMaxDailyDrawdown:'',riskDailyLossTolBelow:'',riskDailyLossTolAbove:'',riskMaxTotalDrawdown:'',riskMaxSlPerDay:'',riskMaxTradesPerDay:'',riskMaxProfitTradesPerDay:'',riskProfitTargetPerDay:''},save:'saveRiskSettings'}},
+  risk:{risk:{controls:{riskMaxDailyDrawdown:'',riskDailyLossTolBelow:'',riskDailyLossTolAbove:'',riskMaxTotalDrawdown:'',riskMaxSlPerDay:'',riskMaxConsecutiveSl:'',riskMaxTradesPerDay:'',riskMaxProfitTradesPerDay:'',riskProfitTargetPerDay:''},save:'saveRiskSettings'}},
   breakEven:{breakEven:{controls:{breakEvenEnabled:'ne',breakEvenThreshold:'0',autoMergeLegs:'ano'},save:'saveBreakEvenSettings'}},
   captureStatus:{autoImport:{controls:{captureAutoImportSelect:'ano'}}},
   ninjatrader:{ninjaConnector:{controls:{ntUpdateNoticeSelect:'ano'}}},
@@ -8608,6 +8617,7 @@ $('saveRiskSettings').onclick=async()=>{
   dailyLossTolAbove:num('riskDailyLossTolAbove'),
   maxTotalDrawdown:num('riskMaxTotalDrawdown'),
   maxSlPerDay:num('riskMaxSlPerDay'),
+  maxConsecutiveSl:num('riskMaxConsecutiveSl'),
   maxTradesPerDay:num('riskMaxTradesPerDay'),
   maxProfitTradesPerDay:num('riskMaxProfitTradesPerDay'),
   profitTargetPerDay:num('riskProfitTargetPerDay')

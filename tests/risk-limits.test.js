@@ -80,3 +80,17 @@ test('celkový drawdown beze změny: ≥ limit = porušení, bez STOP', () => {
   assert.deepEqual(r.reached, []);
   assert.equal(r.stop, false);
 });
+
+test('limit S/L po sobě: série podle času vstupu, přeruší jen ziskový obchod', () => {
+  const at = (time, result) => ({ ...tr(result, result === 'target' ? 10 : (result === 'stoploss' ? -10 : 0)), entryTime: time });
+  const risk = { maxConsecutiveSl: 2 };
+  const two = evalDay(risk, [at('15:00', 'stoploss'), at('15:10', 'stoploss')]);
+  assert.equal(two.reached.length, 1);
+  assert.deepEqual(two.violations, []);
+  assert.equal(two.stop, true);
+  assert.equal(evalDay(risk, [at('15:00', 'stoploss'), at('15:05', 'breakeven'), at('15:10', 'stoploss')]).reached.length, 1, 'BE sérii nepřeruší');
+  assert.deepEqual(evalDay(risk, [at('15:00', 'stoploss'), at('15:05', 'target'), at('15:10', 'stoploss')]), { violations: [], achievements: [], reached: [], stop: false }, 'zisk sérii přeruší');
+  assert.equal(evalDay(risk, times(3, (_, i) => at('15:0' + i, 'stoploss'))).violations.length, 1, '3 po sobě > 2');
+  // v datech mimo pořadí: 15:20 S/L, 15:00 S/L, 15:10 zisk → podle času série 1
+  assert.deepEqual(evalDay(risk, [at('15:20', 'stoploss'), at('15:00', 'stoploss'), at('15:10', 'target')]).reached, [], 'řazení podle času vstupu');
+});

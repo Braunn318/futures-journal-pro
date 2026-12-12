@@ -3,6 +3,7 @@
 All notable changes are logged here (one file, newest first).
 
 ## 4.8.110 - 2026-12-12
+- Added (test.2): Nastavení → Limity a pravidla účtu – Limit S/L po sobě (v rámci dne). Nejdelší série S/L podle času vstupu; přeruší ji jen ziskový obchod, break-even ji nepřeruší ani nezapočte. Série == limit = dosaženo (žlutě, STOP), větší = porušeno (červeně, STOP). Prázdné = vypnuto.
 - Changed: Kalendář rozlišuje dosažený a porušený limit řízení rizika. Porušeno (limit překročen) = červený rámeček + ikona porušení pravidla; dosaženo a dodrženo (limit přesně naplněn) = žlutý rámeček se slabší opacity. Dřív se jako porušení hlásilo už dosažení celkového limitu obchodů a limitu profit obchodů za den (např. 4 obchody při limitu 4).
 - Added: ikona STOP v kalendáři, když je dosažen (nebo překročen) limit S/L za den nebo max. denní ztráta.
 - Added: Nastavení → Limity a pravidla účtu – tolerance max. denní ztráty pod a nad limitem. Ztráta od „limit − tolerance pod“ do „limit + tolerance nad“ = dosažení (žlutě, STOP), větší ztráta = porušení (červeně). Prázdné = 0.
