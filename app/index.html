@@ -1277,8 +1277,9 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
             <input id="tplNewCommission" type="number" step="any" min="0" placeholder="1,90">
             <input id="tplNewMaxSl" type="number" step="1" min="0" placeholder="40" title="Nejvyšší SL v tickech, který ještě nehlásí „nepravděpodobně daleko“. Prázdné = 40, 0 = nehlásit.">
             <input id="tplNewComment" placeholder="Komentář">
-            <button class="btn primary" id="addTemplate" style="padding:8px 10px">＋</button>
+            <button class="btn primary" id="addTemplate" style="padding:8px 10px" title="Přidat šablonu">＋</button>
           </div>
+          <div id="tplEditBar" class="sub" style="display:none;margin-top:6px">Upravuješ šablonu <b id="tplEditName"></b> – změň hodnoty v řádku výš a ulož (💾). <button class="btn" id="tplCancelEdit" style="padding:4px 9px">Zrušit úpravu</button></div>
           <div class="sub" style="margin-top:8px">Pár běžných kontraktů má hodnotu bodu předvyplněnou automaticky, i bez šablony: ES $50, MES $5, NQ $20, MNQ $2, YM $5, MYM $0,50, RTY $50, M2K $5. Přidáním šablony pro daný instrument (i jen s vyplněným polem "Bod") si můžeš tuhle vestavěnou hodnotu přepsat vlastní. Komise ve výchozím stavu vestavěnou hodnotu nemá – dokud ji nevyplníš, nic se nemění. Sloupec <b>Tick</b> je velikost ticku (nejmenší pohyb ceny) – potřebují ji všechny tikové dopočty (SL v ticích, MFE/MAE z výstupu, po výstupu, vzdálenosti hladin). Vestavěně ji mají též kontrakty: ES/MES/NQ/MNQ 0,25, YM/MYM 1, RTY/M2K 0,1. U jiného instrumentu se NEHÁDÁ – bez vyplněné hodnoty zůstanou tikové dopočty prázdné.</div>
           <div id="templateList" style="margin-top:12px"></div>
           <div class="field" style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
@@ -1398,6 +1399,9 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
         <div class="settings-grid" style="margin-top:12px">
           <div class="field"><label>Upozornit po aktualizaci NinjaTraderu</label>
             <select id="ntUpdateNoticeSelect"><option value="ano">Zapnuto</option><option value="ne">Vypnuto</option></select>
+          </div>
+          <div class="field"><label title="Konektor (verze 10) hlásí čekající Stop a Limit příkazy – TradingAss, ATM i ruční bracket. U importovaného obchodu se z nich vyplní počáteční cena SL a targetů; ručně zadaná hodnota má vždy přednost.">Ceny SL / TP z příkazů NinjaTraderu</label>
+            <select id="ntOrderPricesSelect"><option value="ano">Zapnuto</option><option value="ne">Vypnuto</option></select>
           </div>
         </div>
         <div class="integration-actions">
@@ -2996,12 +3000,43 @@ function renderTemplateList(){
   <div>${t.defaultCommission!=null?('$'+Number(t.defaultCommission).toFixed(2)):'—'}</div>
   <div>${t.maxSlTicks!=null&&t.maxSlTicks!==''?(Number(t.maxSlTicks)===0?'nehlásit':String(t.maxSlTicks)):'40'}</div>
   <div class="sub">${esc(t.comment||'—')}</div>
-  <button class="btn danger" data-tpl-id="${esc(t.id)}" style="padding:6px 9px">🗑️</button>
+  <div style="display:flex;gap:4px"><button class="btn" data-tpl-edit="${esc(t.id)}" style="padding:6px 9px" title="Upravit šablonu">✏️</button><button class="btn danger" data-tpl-id="${esc(t.id)}" style="padding:6px 9px" title="Smazat šablonu">🗑️</button></div>
  </div>`).join(''):'<p class="sub">Zatím žádné šablony.</p>';
  box.querySelectorAll('[data-tpl-id]').forEach(btn=>btn.onclick=async()=>{
+  if(editingTemplateId===btn.dataset.tplId)resetTemplateForm();
   await persistSettings({templates:(settings.templates||[]).filter(t=>t.id!==btn.dataset.tplId)});
  });
+ box.querySelectorAll('[data-tpl-edit]').forEach(btn=>btn.onclick=()=>startTemplateEdit(btn.dataset.tplEdit));
+ // Upravovaná šablona mezitím zmizela (smazání, přepnutí deníku) – úprava se ruší.
+ if(editingTemplateId&&!list.some(t=>t.id===editingTemplateId))resetTemplateForm();
 }
+// Úprava šablony: hodnoty se načtou do řádku pro přidání, uložení přepíše
+// šablonu se stejným id (pole, která formulář nezná – např. strategy – zůstávají).
+var editingTemplateId=null; // var: renderTemplateList může běžet dřív, než skript dojde sem
+function tplNumText(v){return v===undefined||v===null||v===''?'':String(v)}
+function startTemplateEdit(id){
+ const t=(settings.templates||[]).find(x=>x.id===id);
+ if(!t)return;
+ editingTemplateId=id;
+ $('tplNewInstrument').value=t.instrument||'';
+ $('tplNewPlan').value=t.planFollowed||'';
+ $('tplNewPointValue').value=tplNumText(t.pointValue);
+ $('tplNewTickSize').value=tplNumText(t.tickSize);
+ $('tplNewCommission').value=tplNumText(t.defaultCommission);
+ $('tplNewMaxSl').value=tplNumText(t.maxSlTicks);
+ $('tplNewComment').value=t.comment||'';
+ $('addTemplate').textContent='💾';$('addTemplate').title='Uložit úpravu šablony';
+ $('tplEditName').textContent=t.instrument||'';
+ $('tplEditBar').style.display='';
+ $('tplNewInstrument').focus();
+}
+function resetTemplateForm(){
+ editingTemplateId=null;
+ $('tplNewInstrument').value='';$('tplNewPlan').value='';$('tplNewComment').value='';$('tplNewPointValue').value='';$('tplNewTickSize').value='';$('tplNewMaxSl').value='';$('tplNewCommission').value='';
+ $('addTemplate').textContent='＋';$('addTemplate').title='Přidat šablonu';
+ if($('tplEditBar'))$('tplEditBar').style.display='none';
+}
+$('tplCancelEdit').onclick=()=>resetTemplateForm();
 $('addTemplate').onclick=async()=>{
  const instrument=$('tplNewInstrument').value.trim();
  if(!instrument){showToast('Vyplň instrument šablony.');return}
@@ -3009,9 +3044,17 @@ $('addTemplate').onclick=async()=>{
  const cm=$('tplNewCommission').value;
  const ts=$('tplNewTickSize').value;
  const ms=$('tplNewMaxSl').value;
- const tpl={id:crypto.randomUUID(),instrument,planFollowed:$('tplNewPlan').value,comment:$('tplNewComment').value.trim(),pointValue:pv===''?null:Math.abs(Number(pv))||null,tickSize:ts===''?null:Math.abs(Number(ts))||null,maxSlTicks:ms===''?null:Math.abs(Number(ms)),defaultCommission:cm===''?null:Math.abs(Number(cm))||0};
- await persistSettings({templates:[...(settings.templates||[]),tpl]});
- $('tplNewInstrument').value='';$('tplNewPlan').value='';$('tplNewComment').value='';$('tplNewPointValue').value='';$('tplNewTickSize').value='';$('tplNewMaxSl').value='';$('tplNewCommission').value='';
+ const values={instrument,planFollowed:$('tplNewPlan').value,comment:$('tplNewComment').value.trim(),pointValue:pv===''?null:Math.abs(Number(pv))||null,tickSize:ts===''?null:Math.abs(Number(ts))||null,maxSlTicks:ms===''?null:Math.abs(Number(ms)),defaultCommission:cm===''?null:Math.abs(Number(cm))||0};
+ const list=settings.templates||[];
+ const editId=editingTemplateId&&list.some(t=>t.id===editingTemplateId)?editingTemplateId:null;
+ if(editId){
+  await persistSettings({templates:list.map(t=>t.id===editId?{...t,...values,id:editId}:t)});
+  resetTemplateForm();
+  showToast('Šablona byla upravena. Platí pro nové obchody; uložené obchody přepočítá „Přepočítat komisi“.');
+  return;
+ }
+ await persistSettings({templates:[...list,{id:crypto.randomUUID(),...values}]});
+ resetTemplateForm();
  showToast('Šablona byla přidána.');
 };
 if($('saveConnectorCommissionSetting'))$('saveConnectorCommissionSetting').onclick=async()=>{
@@ -4000,8 +4043,8 @@ function renderTaxonomyEditor(){
      <button type="button" class="btn tax-down" ${index===keys.length-1?'disabled':''} title="Posunout dolů">↓</button>
     </div>
     <div class="tax-actions"><button type="button" class="btn tax-toggle">${hidden?'Zobrazit':'Skrýt'}</button>${sourceLabel||group.fixed?'':`<button type="button" class="btn tax-tag" title="Přepsat tag (značku pod popiskem). V datech obchodů zůstává klíč ${esc(key)}.">Přejmenovat tag</button><button type="button" class="btn tax-delete" title="Smazat volbu z číselníku (s varováním)">Smazat</button>`}</div>
-    <div class="sub" style="font-size:11px">${hidden?'skrytá':''}${group.name==='TARGET_LEVEL'?`<label class="tax-is-level" title="Vypni u cíle, který není hladina (ruční výstup, trail, pevné RRR) – dopočet „cíl na hladině“ ho pak nebere jako hladinu."><input type="checkbox" class="tax-level"${FJTaxonomy.isLevelKey(key)?' checked':''}> je to hladina</label>`:''}</div>
-   </div>`;
+    <div class="sub" style="font-size:11px">${hidden?'skrytá':''}${group.name==='SETUP'&&typeof setupPrefillRowHTML==='function'?setupPrefillRowHTML(key):''}${group.name==='TARGET_LEVEL'?`<label class="tax-is-level" title="Vypni u cíle, který není hladina (ruční výstup, trail, pevné RRR) – dopočet „cíl na hladině“ ho pak nebere jako hladinu."><input type="checkbox" class="tax-level"${FJTaxonomy.isLevelKey(key)?' checked':''}> je to hladina</label>`:''}</div>
+   </div>${group.name==='SETUP'?`<div class="tax-prefill-editor" data-key="${esc(key)}" style="display:none;margin:4px 0 12px;padding:10px;border:1px solid var(--line);border-radius:10px"></div>`:''}`;
   }).join('');
   const scopeTag=group.user?'vlastní':group.scope==='swing'?'swing':'';
   return `<details class="tax-group${enabled?'':' tax-off'}" style="margin-bottom:14px" data-group="${esc(group.name)}"${taxOpenGroups.has(group.name)?' open':''}>
@@ -4024,7 +4067,67 @@ function renderTaxonomyEditor(){
  wireTaxonomyEditor();
  if(document.scrollingElement&&scrollTop!=null)document.scrollingElement.scrollTop=scrollTop;
 }
+// ---- Předvyplnění číselníků podle setupu (Číselníky → Setup) ----
+// Ukládá se v settings.taxonomy.SETUP.prefill (jde s kopií / exportem
+// číselníků). Formulář předvolby použije jen do PRÁZDNÉHO pole.
+const SETUP_PREFILL_TARGETS={ENTRY_LEVEL:{trade:'entryLevels',setup:'sfEntryLevels'},OF_CONFIRM:{trade:'ofConfirm',setup:'sfOfConfirm'}};
+function setupPrefillSummary(key){
+ const p=FJTaxonomy.setupPrefill(key);
+ return FJTaxonomy.PREFILL_GROUPS.filter(g=>p[g]).map(g=>p[g].map(k=>FJTaxonomy.labelOf(g,k)).join(', ')).join(' · ');
+}
+function setupPrefillRowHTML(key){
+ const summary=setupPrefillSummary(key);
+ return `<button type="button" class="btn tax-prefill" title="Předvyplnit hladinu vstupu / OF potvrzení, když se u obchodu vybere tento setup">Předvyplnit…</button>${summary?` <span class="tax-prefill-summary">předvyplní: ${esc(summary)}</span>`:''}`;
+}
+function openSetupPrefillEditor(key){
+ const box=document.querySelector(`#taxonomyGroups .tax-prefill-editor[data-key="${CSS.escape(key)}"]`);
+ if(!box)return;
+ if(box.style.display!=='none'){box.style.display='none';box.innerHTML='';return}
+ const p=FJTaxonomy.setupPrefill(key);
+ box.innerHTML=FJTaxonomy.PREFILL_GROUPS.map(g=>`<div class="field" style="margin-bottom:8px"><label>${esc(FJTaxonomy.GROUP_BY_NAME[g]?.label||g)}</label><div class="chip-grid" id="taxPrefill_${esc(key)}_${g}"></div></div>`).join('')
+  +`<div><button type="button" class="btn primary tax-prefill-save">Uložit předvyplnění</button> <button type="button" class="btn tax-prefill-clear">Zrušit předvyplnění</button></div>`;
+ for(const g of FJTaxonomy.PREFILL_GROUPS)renderChipGrid(`taxPrefill_${key}_${g}`,g,p[g]||[]);
+ box.style.display='';
+ const save=async clear=>{
+  const cfg=taxonomyConfig();
+  const s=taxonomyGroupPatch(cfg,'SETUP');
+  const prefill=s.prefill&&typeof s.prefill==='object'?s.prefill:{};
+  const entry={};
+  if(!clear)for(const g of FJTaxonomy.PREFILL_GROUPS){const v=readChipGrid(`taxPrefill_${key}_${g}`,g);if(v.length)entry[g]=v}
+  if(Object.keys(entry).length)prefill[key]=entry;else delete prefill[key];
+  if(Object.keys(prefill).length)s.prefill=prefill;else delete s.prefill;
+  if(!Object.keys(s).length)delete cfg.SETUP;
+  await saveTaxonomyConfig(cfg);
+  showToast(Object.keys(entry).length?`Setup „${FJTaxonomy.labelOf('SETUP',key)}“ bude předvyplňovat: ${setupPrefillSummary(key)}.`:`Předvyplnění setupu „${FJTaxonomy.labelOf('SETUP',key)}“ zrušeno.`);
+ };
+ box.querySelector('.tax-prefill-save').onclick=()=>save(false);
+ box.querySelector('.tax-prefill-clear').onclick=()=>save(true);
+}
+// Výběr setupu ve formuláři obchodu / setupu bez vstupu: do prázdných polí
+// předvolby setupu. Vyplněné pole se nemění, vypnutý číselník se přeskočí.
+function applySetupPrefill(key,form){
+ const p=FJTaxonomy.setupPrefill(key);
+ const filled=[];
+ for(const g of FJTaxonomy.PREFILL_GROUPS){
+  const id=SETUP_PREFILL_TARGETS[g]?.[form];
+  if(!p[g]||!id||!$(id)||taxFieldOff(id)||!taxGroupOn(g))continue;
+  if(readChipGrid(id,g).length)continue;
+  renderChipGrid(id,g,p[g]);
+  filled.push(FJTaxonomy.GROUP_BY_NAME[g]?.label||g);
+ }
+ if(!filled.length)return;
+ if(form==='trade'){try{updateConfluenceHint();updateLevelsSummary()}catch{}}
+ showToast(`Předvyplněno podle setupu: ${filled.join(', ')}.`);
+}
+document.addEventListener('change',e=>{
+ const id=e.target&&e.target.id;
+ if(id==='setupCode')applySetupPrefill(e.target.value,'trade');
+ else if(id==='sfSetup')applySetupPrefill(e.target.value,'setup');
+});
 function wireTaxonomyEditor(){
+ document.querySelectorAll('#taxonomyGroups .tax-prefill').forEach(btn=>{
+  btn.onclick=()=>openSetupPrefillEditor(btn.closest('.tax-row').dataset.key);
+ });
  // Zapnutí celého číselníku. Ukládá se jen odchylka od výchozího stavu pro
  // typ deníku – návrat na výchozí `enabled` smaže.
  document.querySelectorAll('#taxonomyGroups .tax-enable').forEach(label=>{
@@ -5412,8 +5515,11 @@ function postExitTicksWarning(raw){
 // read-only dopočet (#slPriceView), ne tenhle popisek.
 function renderSlPriceHint(t){
  const hint=$('slPriceHint'); if(!hint)return;
- if(t&&t.rMultiple!=null)hint.textContent=`R = ${t.rMultiple} (${t.slPoints} b riziko)`;
- else hint.textContent='';
+ const parts=[];
+ if(t&&t.rMultiple!=null)parts.push(`R = ${t.rMultiple} (${t.slPoints} b riziko)`);
+ // Cena převzatá z příkazu NT8 (TradingAss / ATM) – jde přepsat jako každá jiná.
+ if(t&&t.slPriceSource==='nt8-order'&&t.slPrice!=null)parts.push('cena z příkazu NinjaTraderu (počáteční SL)');
+ hint.textContent=parts.join(' · ');
 }
 // Vážená výstupní cena a cena poslední nohy (spec §3.2). Když nohu nejde
 // zvážit (chybí cena nebo počet kontraktů), původní `exitPrice` se NECHÁVÁ
@@ -7421,7 +7527,10 @@ $('tradeForm').addEventListener('submit',async e=>{
   if(typedSl!==undefined&&String(typedSl).trim()!==''){
    obj.slPrice=Number(typedSl);
    obj.slDerived=false;
+   // Příznak „z příkazu NT8“ platí jen pro nezměněnou cenu.
+   if(obj.slPriceSource&&Number(existing?.slPrice)!==obj.slPrice)delete obj.slPriceSource;
   }else{
+   delete obj.slPriceSource;
    const derived=deriveStopLossPrice(obj);
    if(derived!=null){obj.slPrice=derived;obj.slDerived=true}
    else{delete obj.slPrice;delete obj.slDerived}
@@ -7702,6 +7811,8 @@ function combineTradeObjects(list,src=settings){
   externalAccount:list.find(t=>t.externalAccount)?.externalAccount||'',
   // Původ hladin z LTA (Data trhu): z první nohy, která ho má.
   ...(list.find(t=>t.ltaMeta)?{ltaMeta:list.find(t=>t.ltaMeta).ltaMeta}:{}),
+  // SL z příkazu NT8: příznak jen když sloučená cena je ta z příkazu.
+  ...(()=>{const src=list.find(t=>t.slPriceSource&&t.slPrice!=null);return src?{slPriceSource:src.slPriceSource}:{}})(),
   // Snímek trhu a výběr signální svíčky: z první nohy, která je má.
   ...(list.find(t=>t.marketSnapshot)?{marketSnapshot:list.find(t=>t.marketSnapshot).marketSnapshot}:{}),
   ...(list.find(t=>t.signalBarOffset!=null)?{signalBarOffset:list.find(t=>t.signalBarOffset!=null).signalBarOffset}:{}),
@@ -7920,7 +8031,7 @@ function settingsDefaults(){
   risk:{risk:{controls:{riskMaxDailyDrawdown:'',riskDailyLossTolBelow:'',riskDailyLossTolAbove:'',riskMaxTotalDrawdown:'',riskMaxSlPerDay:'',riskMaxConsecutiveSl:'',riskMaxTradesPerDay:'',riskMaxProfitTradesPerDay:'',riskProfitTargetPerDay:''},save:'saveRiskSettings'}},
   breakEven:{breakEven:{controls:{breakEvenEnabled:'ne',breakEvenThreshold:'0',autoMergeLegs:'ano'},save:'saveBreakEvenSettings'}},
   captureStatus:{autoImport:{controls:{captureAutoImportSelect:'ano'}}},
-  ninjatrader:{ninjaConnector:{controls:{ntUpdateNoticeSelect:'ano'}}},
+  ninjatrader:{ninjaConnector:{controls:{ntUpdateNoticeSelect:'ano'}},ntOrderPrices:{controls:{ntOrderPricesSelect:'ano'}}},
   newsCalendar:{
    newsButton:{controls:{newsShowButton:NEWS_DEFAULTS.showButton}},newsUrl:{controls:{newsUrl:NEWS_DEFAULTS.url}},
    newsBadges:{controls:{newsBadges:NEWS_DEFAULTS.badges,newsCurrencies:NEWS_DEFAULTS.currencies,newsMinImpact:NEWS_DEFAULTS.minImpact}},
@@ -9676,7 +9787,19 @@ function mapCapturedTrade(e,images=[],jSettings=settings){
   // vstupů, viz excursionTicks v main.js). Příznak Source odliší měření od
   // ručního zadání i od dopočtu z výstupní ceny; bez hodnoty se pole vůbec
   // nezakládá.
-  ...courseTicksFromEvent(e)
+  ...courseTicksFromEvent(e),
+  // Počáteční SL / TP z příkazů NT8 (konektor v10, TradingAss / ATM). Jen do
+  // nového obchodu – ruční hodnota u existujícího se nikdy nepřepisuje.
+  ...(()=>{
+   const p=e&&e.orderPlan;
+   if(!p||typeof p!=='object')return {};
+   const out={};
+   const sl=Number(p.slPrice);
+   if(Number.isFinite(sl)&&sl>0){out.slPrice=sl;out.slDerived=false;out.slPriceSource='nt8-order'}
+   const targets=(Array.isArray(p.targets)?p.targets:[]).map(Number).filter(v=>Number.isFinite(v)&&v>0);
+   targets.forEach((price,i)=>{out['targetLevel'+(i+1)]={types:[],price}});
+   return out;
+  })()
  };
 }
 // Source = kdo hodnotu naměřil: 'nt8' jen u události z NinjaTraderu, jinak
@@ -10049,6 +10172,11 @@ $('clearInvalidPositions').onclick=async()=>{
 };
 $('captureRefresh').onclick=()=>{void refreshCaptureStatus();void refreshNinjaConnectorState()};
 $('ntUpdateNoticeSelect').onchange=async e=>{await window.desktopAPI.captureSetNtUpdateNotice(e.target.value==='ano');await refreshNinjaConnectorState()};
+$('ntOrderPricesSelect').onchange=async e=>{
+ await window.desktopAPI.captureSetNtOrderPrices?.(e.target.value==='ano');
+ showToast(e.target.value==='ano'?'Ceny SL / TP z příkazů NinjaTraderu zapnuty (potřebuje konektor verze 10).':'Ceny SL / TP z příkazů NinjaTraderu vypnuty.');
+ await refreshNinjaConnectorState();
+};
 $('captureTestSequence').onclick=async()=>{await window.desktopAPI.captureTestExecutionSequence();await refreshCaptureStatus()};
 $('captureTestMultiTarget').onclick=async()=>{
  await window.desktopAPI.captureTestMultiTargetSequence();
@@ -10115,6 +10243,8 @@ function renderNinjaConnectorState(status){
  if(el)el.innerHTML=ninjaConnectorStateHTML(status);
  const sel=$('ntUpdateNoticeSelect');
  if(sel&&status)sel.value=status.ntUpdateNotice===false?'ne':'ano';
+ const op=$('ntOrderPricesSelect');
+ if(op&&status)op.value=status.ntOrderPrices===false?'ne':'ano';
 }
 let connectorNoticeRunning=false;
 let connectorKeyNoticeShown=false;

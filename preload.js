@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   captureNinjaConnectorStatus: () => ipcRenderer.invoke('capture:ninjaConnectorStatus'),
   captureAckNinjaTraderVersion: version => ipcRenderer.invoke('capture:ackNinjaTraderVersion', version),
   captureSetNtUpdateNotice: value => ipcRenderer.invoke('capture:setNtUpdateNotice', value),
+  captureSetNtOrderPrices: value => ipcRenderer.invoke('capture:setNtOrderPrices', value),
   capturePrepareTradingViewPine: () => ipcRenderer.invoke('capture:prepareTradingViewPine'),
   capturePrepareTradingViewWorker: () => ipcRenderer.invoke('capture:prepareTradingViewWorker'),
   captureExportNinjaConnector: () => ipcRenderer.invoke('capture:exportNinjaConnector'),

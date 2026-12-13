@@ -11,7 +11,7 @@ using NinjaTrader.NinjaScript;
 #endregion
 
 // Futures Journal PRO – NinjaTrader 8 Execution + Position Sync Connector
-// FJ_CONNECTOR_VERSION: 9
+// FJ_CONNECTOR_VERSION: 10
 // (Zvyš při každé změně toho, co konektor posílá – aplikace podle toho pozná
 // zastaralou instalaci v NT a jednou nabídne přeinstalaci.)
 // Exekuce se posílají okamžitě. Úplný stav pozic se posílá při každé změně
@@ -58,7 +58,12 @@ namespace NinjaTrader.NinjaScript.AddOns
         // Verze 9: snímek nese i VPOC právě běžící 30min svíčky ve chvíli vstupu
         // ("bar30mCurrent": začátek svíčky a VPOC z ticků od jejího začátku do
         // vstupu) – jen když ticky celý ten úsek pokrývají.
-        private const string CONNECTOR_VERSION = "9";
+        // Verze 10: čekající výstupní příkazy (Stop / Limit – TradingAss, ATM,
+        // ruční bracket) zprávou "order_update". Deník si z nich vezme počáteční
+        // cenu SL a targetů. Jen čtení stavu příkazů, konektor nic neposílá do NT.
+        // Vypnutí: SEND_ORDER_UPDATES = false.
+        private const bool SEND_ORDER_UPDATES = true;
+        private const string CONNECTOR_VERSION = "10";
         private static int marketPolling = 0;
         private Timer syncTimer;
         // NinjaTrader umí znovu vyvolat ExecutionUpdate pro fill, který už jednou
@@ -116,12 +121,55 @@ namespace NinjaTrader.NinjaScript.AddOns
             account.ExecutionUpdate += OnExecutionUpdate;
             account.PositionUpdate -= OnPositionUpdate;
             account.PositionUpdate += OnPositionUpdate;
+            account.OrderUpdate -= OnOrderUpdate;
+            account.OrderUpdate += OnOrderUpdate;
         }
 
         private void Unsubscribe(Account account)
         {
             account.ExecutionUpdate -= OnExecutionUpdate;
             account.PositionUpdate -= OnPositionUpdate;
+            account.OrderUpdate -= OnOrderUpdate;
+        }
+
+        // Čekající Stop / Limit příkaz (verze 10). Posílá se při přijetí a změně
+        // ceny; aplikace si pamatuje první cenu každého příkazu (počáteční SL / TP)
+        // a příkaz bez otevřené pozice nebo na vstupní straně ignoruje.
+        private async void OnOrderUpdate(object sender, OrderEventArgs e)
+        {
+            try
+            {
+                if (!SEND_ORDER_UPDATES || e == null || e.Order == null || e.Order.Instrument == null) return;
+                Order o = e.Order;
+                if (o.OrderType != OrderType.StopMarket && o.OrderType != OrderType.StopLimit
+                    && o.OrderType != OrderType.Limit && o.OrderType != OrderType.MIT) return;
+                if (e.OrderState != OrderState.Accepted && e.OrderState != OrderState.Working) return;
+                string account = o.Account != null ? o.Account.Name : "";
+                string instrument = o.Instrument.MasterInstrument != null ? o.Instrument.MasterInstrument.Name : o.Instrument.FullName;
+                string instrumentFull = o.Instrument.FullName ?? instrument;
+                string json = "{" +
+                    "\"source\":\"ninjatrader\"," +
+                    "\"type\":\"order_update\"," +
+                    "\"account\":\"" + Escape(account) + "\"," +
+                    "\"instrument\":\"" + Escape(instrument) + "\"," +
+                    "\"instrumentFull\":\"" + Escape(instrumentFull) + "\"," +
+                    "\"orderId\":\"" + Escape(o.OrderId) + "\"," +
+                    "\"orderName\":\"" + Escape(o.Name) + "\"," +
+                    "\"oco\":\"" + Escape(o.Oco) + "\"," +
+                    "\"orderAction\":\"" + o.OrderAction + "\"," +
+                    "\"orderType\":\"" + o.OrderType + "\"," +
+                    "\"orderState\":\"" + e.OrderState + "\"," +
+                    "\"limitPrice\":" + e.LimitPrice.ToString(CultureInfo.InvariantCulture) + "," +
+                    "\"stopPrice\":" + e.StopPrice.ToString(CultureInfo.InvariantCulture) + "," +
+                    "\"quantity\":" + e.Quantity + "," +
+                    "\"time\":\"" + e.Time.ToUniversalTime().ToString("o") + "\"" +
+                "}";
+                await PostJson(json);
+            }
+            catch (Exception ex)
+            {
+                Print("FuturesJournalCapture order error: " + ex.Message);
+            }
         }
 
         private void OnSyncTimer(object sender, ElapsedEventArgs e)

@@ -1316,7 +1316,54 @@
         if (Object.keys(isLevel).length) clean.isLevel = isLevel;
       }
 
+      // Předvyplnění podle setupu: { setupKey: { ENTRY_LEVEL: [..], OF_CONFIRM: [..] } }.
+      // Klíče setupu i předvoleb jen platné (výchozí + vlastní), prázdné se neukládá.
+      if (group.name === 'SETUP' && g.prefill && typeof g.prefill === 'object') {
+        const prefill = {};
+        for (const setupKey of Object.keys(g.prefill)) {
+          if (!valid.has(setupKey)) continue;
+          const entry = g.prefill[setupKey];
+          if (!entry || typeof entry !== 'object') continue;
+          const cleanEntry = {};
+          for (const target of PREFILL_GROUPS) {
+            if (!Array.isArray(entry[target])) continue;
+            const ok = rawValidKeys(raw, target);
+            const list = [...new Set(entry[target].filter(k => ok.has(k)))];
+            if (list.length) cleanEntry[target] = list;
+          }
+          if (Object.keys(cleanEntry).length) prefill[setupKey] = cleanEntry;
+        }
+        if (Object.keys(prefill).length) clean.prefill = prefill;
+      }
+
       if (Object.keys(clean).length) out[group.name] = clean;
+    }
+    return out;
+  }
+
+  // Číselníky, které jde u setupu předvyplnit (Nastavení → Číselníky → Setup).
+  const PREFILL_GROUPS = ['ENTRY_LEVEL', 'OF_CONFIRM'];
+  // Platné klíče skupiny podle surové konfigurace (výchozí + vlastní volby).
+  function rawValidKeys(raw, name) {
+    const vocab = vocabularyOf(name);
+    const custom = raw && raw[vocab] && raw[vocab].custom && typeof raw[vocab].custom === 'object'
+      ? Object.keys(raw[vocab].custom).filter(k => CUSTOM_KEY_RE.test(k) && cleanLabel(raw[vocab].custom[k]))
+      : [];
+    return new Set([...Object.keys(DEFAULT_ENUMS[vocab] || {}), ...custom]);
+  }
+  // Předvolby setupu: { ENTRY_LEVEL: [..], OF_CONFIRM: [..] } jen s platnými
+  // (nesmazanými) klíči; nic = {}. Formulář je použije jen do prázdného pole.
+  function setupPrefill(setupKey, config) {
+    if (!setupKey) return {};
+    const map = groupConfig('SETUP', config).prefill;
+    const entry = map && typeof map === 'object' ? map[setupKey] : null;
+    if (!entry || typeof entry !== 'object') return {};
+    const out = {};
+    for (const target of PREFILL_GROUPS) {
+      if (!Array.isArray(entry[target])) continue;
+      const keys = allKeys(target, config);
+      const list = [...new Set(entry[target].filter(k => keys.includes(k)))];
+      if (list.length) out[target] = list;
     }
     return out;
   }
@@ -1367,6 +1414,7 @@
       if (g.hidden && g.hidden.length) parts.push(g.hidden.length + '× skryto');
       if (g.order) parts.push('vlastní pořadí');
       if (g.isLevel) parts.push(Object.keys(g.isLevel).length + '× „je to hladina"');
+      if (g.prefill) parts.push(Object.keys(g.prefill).length + '× předvyplnění setupu');
       return parts.length ? group.label + ': ' + parts.join(', ') : null;
     }).filter(Boolean));
   }
@@ -1399,6 +1447,8 @@
     makeCustomKey,
     // přenos mezi deníky a soubor
     sanitizeConfig, exportPayload, configFromImport, describeConfig,
+    // předvyplnění podle setupu
+    PREFILL_GROUPS, setupPrefill,
     EXPORT_KIND, EXPORT_VERSION
   };
 }));

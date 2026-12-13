@@ -9,6 +9,7 @@ const FJContext = require('./app/context.js');
 const FJTaxonomy = require('./app/taxonomy.js');
 const FJPoints = require('./app/points.js');
 const FJSnapshot = require('./app/market-snapshot.js');
+const FJOrderPlan = require('./app/order-plan.js');
 
 // Screenshoty obchodů se nedrží v JSONu deníku, ale jako obyčejné soubory, na
 // které deník odkazuje adresou "fjimg://store/<otisk>.<přípona>" (viz sekce
@@ -1719,7 +1720,9 @@ function defaultCaptureSettings() {
     // NT8, jestli se upozorňuje a jestli kdy byl konektor nainstalovaný.
     ntSeenVersion: '',
     ntUpdateNotice: true,
-    ntConnectorSeen: false
+    ntConnectorSeen: false,
+    // Ceny SL / TP z příkazů NT8 (konektor v10, 4.8.110). false = nesbírá se.
+    ntOrderPrices: true
   };
 }
 // Nové nastavení (a s ním nový API klíč) se zakládá JEN když soubor chybí.
@@ -2213,6 +2216,8 @@ async function openPositionFromExecution(state, key, payload, { delta, price, co
     ...takeEarlyEntryVwap(executionId),
     ...takeEarlyMarketSnapshot(executionId)
   };
+  // SL / TP z příkazů NT8, které předběhly exekuci vstupu (order_update).
+  if (typeof applyEarlyOrders === 'function') applyEarlyOrders(state.positions[key]);
   return ctx.emit({
     type: 'trade_opened',
     account: payload.account || '',
@@ -2352,6 +2357,51 @@ function processEntryVwap(payload) {
   }
   earlyEntryVwaps.set(executionId, vwap);
   while (earlyEntryVwaps.size > 100) earlyEntryVwaps.delete(earlyEntryVwaps.keys().next().value);
+  return false;
+}
+// ---- Plánované SL / TP z příkazů NT8 (konektor v10, událost order_update) ----
+// Konektor hlásí čekající Stop / Limit příkazy (TradingAss, ATM, ruční bracket).
+// K otevřené pozici se uloží počáteční ceny (app/order-plan.js), odejdou
+// s každým trade_closed té pozice jako `orderPlan`. Příkaz, který předběhne
+// exekuci vstupu, chvíli počká v paměti. Vypnuto (Nastavení → NinjaTrader)
+// = nic se nesbírá ani neposílá.
+const ORDER_PLAN_CONNECTOR_VERSION = 10;
+const EARLY_ORDER_MS = 60 * 1000;
+const earlyOrders = [];                  // { order, receivedAt }
+function orderPricesOn() {
+  try { return readCaptureSettings().ntOrderPrices !== false; } catch { return true; }
+}
+function orderPlanField(position) {
+  if (!position?.orderPlan || !orderPricesOn()) return {};
+  const plan = FJOrderPlan.planForTrade(position.orderPlan);
+  return plan ? { orderPlan: plan } : {};
+}
+function applyEarlyOrders(position) {
+  if (!position || !earlyOrders.length) return;
+  const now = Date.now();
+  for (let i = earlyOrders.length - 1; i >= 0; i--) if (now - earlyOrders[i].receivedAt > EARLY_ORDER_MS) earlyOrders.splice(i, 1);
+  for (const { order } of earlyOrders) {
+    const next = FJOrderPlan.applyOrderToPlan(position.orderPlan, order, position);
+    if (next) position.orderPlan = next;
+  }
+}
+function processOrderUpdate(payload) {
+  if (!orderPricesOn()) return false;
+  const order = FJOrderPlan.normalizeOrder(payload);
+  if (!order) return false;
+  const state = readCaptureState();
+  const position = Object.values(state.positions || {}).find(p => p && FJOrderPlan.samePosition(order, p));
+  if (position) {
+    const next = FJOrderPlan.applyOrderToPlan(position.orderPlan, order, position);
+    if (next && next !== position.orderPlan) {
+      position.orderPlan = next;
+      writeCaptureState(state);
+      return true;
+    }
+    return false;
+  }
+  earlyOrders.push({ order, receivedAt: Date.now() });
+  while (earlyOrders.length > 200) earlyOrders.shift();
   return false;
 }
 // Živá exekuce z konektoru: stav pozic z positions.json, po zpracování zpět.
@@ -2531,6 +2581,7 @@ async function applyExecution(state, payload, ctx = LIVE_CAPTURE) {
       positionId: current.positionId || '',
       ...(Number.isFinite(Number(current.entryVwap)) && current.entryVwap !== null ? { entryVwap: Number(current.entryVwap) } : {}),
       ...(current.marketSnapshot ? { marketSnapshot: current.marketSnapshot } : {}),
+      ...(typeof orderPlanField === 'function' ? orderPlanField(current) : {}),
       ...excursionTicks(payload, current.side, current.entryRefPrice, price)
     }));
   }
@@ -2777,6 +2828,11 @@ async function processIncomingPayload(payload, source='external') {
   }
   // Snímky pozic a VWAP vstupu se do logu událostí neukládají – nejsou to
   // obchody a vytlačovaly by z kruhové paměti skutečnou historii.
+  // Čekající příkazy NT8 (SL / TP): jen se připojí k pozici, do logu se nezapisují.
+  if (payload?.type === 'order_update') {
+    const attached = source === 'ninjatrader' ? await withCaptureLock(() => processOrderUpdate(payload)) : false;
+    return { id: 'order_update', attached };
+  }
   const raw = appendCaptureEvent(payload, source, payload.type !== 'position_snapshot' && payload.type !== 'entry_vwap');
   if (payload.type === 'execution' && source === 'ninjatrader') await withCaptureLock(() => processExecution(payload));
   if (payload.type === 'entry_vwap' && source === 'ninjatrader') await withCaptureLock(() => processEntryVwap(payload));
@@ -3386,7 +3442,8 @@ ipcMain.handle('capture:ninjaConnectorStatus', async () => {
   try {
     const currentVersion = ninjaConnectorVersion(ninjaConnectorTemplateSource());
     const settings = readCaptureSettings();
-    const requiredVersion = marketOn('snapshot') ? snapshotConnectorRequired(marketStore().getSettings()) : marketOn('marketBars') ? MARKET_CONNECTOR_VERSION : NT_CONNECTOR_BASE_VERSION;
+    const marketRequired = marketOn('snapshot') ? snapshotConnectorRequired(marketStore().getSettings()) : marketOn('marketBars') ? MARKET_CONNECTOR_VERSION : NT_CONNECTOR_BASE_VERSION;
+    const requiredVersion = settings.ntOrderPrices !== false ? Math.max(marketRequired, ORDER_PLAN_CONNECTOR_VERSION) : marketRequired;
     const status = await ninjaConnectorStatus({ documentsDir: app.getPath('documents'), currentVersion, requiredVersion, fsApi: fs, apiKey: settings._readFailed ? undefined : settings.apiKey });
     // Pamatuje si, že konektor kdy nainstalovaný byl – upozornění po
     // aktualizaci NT8 pak platí i tehdy, když ho aktualizace odstranila.
@@ -3397,6 +3454,7 @@ ipcMain.handle('capture:ninjaConnectorStatus', async () => {
       ntVersion,
       ntSeenVersion: settings.ntSeenVersion || '',
       ntUpdateNotice: settings.ntUpdateNotice !== false,
+      ntOrderPrices: settings.ntOrderPrices !== false,
       ntConnectorSeen: !!(settings.ntConnectorSeen || status.installed),
       rejectedActive: captureRejectedActive(captureRejected)
     };
@@ -3418,6 +3476,14 @@ ipcMain.handle('capture:setNtUpdateNotice', async (_event, value) => {
   try {
     const settings = readCaptureSettings();
     writeCaptureSettings({ ...settings, ntUpdateNotice: value !== false });
+    return { ok: true };
+  } catch (error) { return { ok: false, error: error.message }; }
+});
+
+ipcMain.handle('capture:setNtOrderPrices', async (_event, value) => {
+  try {
+    const settings = readCaptureSettings();
+    writeCaptureSettings({ ...settings, ntOrderPrices: value !== false });
     return { ok: true };
   } catch (error) { return { ok: false, error: error.message }; }
 });
