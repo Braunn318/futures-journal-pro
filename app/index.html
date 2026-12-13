@@ -1196,6 +1196,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
             </div>
             <div class="sub" style="margin-top:4px">Řádky hladin ze snímku (N, typy): Nastavení → Hladiny a data trhu → Hladiny ze snímku trhu.</div>
           </div>
+          <div id="marketPostExitPanel" class="field" style="margin:10px 0 0 22px"><label>Pohyb ceny po výstupu <span class="sub">— okno v minutách od výstupu (konektor NT8 verze 11)</span></label><input type="number" id="marketPostExitMinutes" min="1" max="240" step="1" style="max-width:120px"></div>
           <p class="sub" id="marketInfo" style="margin-top:8px"></p>
           <p class="sub">Platí pro celou aplikaci (všechny deníky) a uloží se hned. Archiv LTA levelů se nemaže, ani když jsou Data trhu vypnutá.</p>
         </details>
@@ -1780,6 +1781,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <div class="field"><label><svg class="dir-icon down" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-unit-t="Ticky" data-unit-b="Body" data-unit-for="instrument">Ticky</span> po výstupu — proti <span class="sub">— od výstupní ceny</span></label><input id="postExitAdverseTicks" data-tick-input type="number" step="any" min="0" placeholder="např. 30"><div class="sub post-exit-warn" id="postExitAdverseHint"></div></div>
           <div class="field"><label>Protipohyb přišel dřív? <span class="sub">— než pohyb ve směru zisku</span></label><select id="postExitAdverseFirst"><option value="ne">Ne</option><option value="ano">Ano</option></select></div>
           <div class="field"><label>Sledováno po výstupu <span class="sub">— minut, nepovinné</span></label><input id="observedMinutes" type="number" step="any" min="0" placeholder="např. 30"></div>
+          <div class="field full sub" id="postExitSourceNote" style="display:none"></div>
           <div class="field full sub" id="postExitRuleHint">Vše <span data-unit-t="v ticích" data-unit-b="v bodech" data-unit-for="instrument">v ticích</span>, vždy kladně. MFE/MAE měř za dobu trvání obchodu (od vstupní ceny), pohyb po výstupu od výstupní ceny. Vyplň, co jsi sledoval — prázdné pole je v pořádku, nula znamená „cena nešla ani o tick", což je jiná informace.<br>U obchodu ukončeného na Stop Lossu je „proti" to, <i>o kolik cena za SL ještě došla</i> – tedy o kolik širší SL by obchod přežil (o tick víc). „Ve směru zisku" je pohyb od výstupu zpátky ve směru obchodu.</div>
           <div class="field" id="postExitDerivedField"><label>Dopočítá se <span class="sub">— needitovatelné</span></label><div class="sub" id="postExitDerivedHint">—</div></div>
           </div>
@@ -1856,6 +1858,7 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
 <script src="taxonomy.js"></script>
 <script src="lta-levels.js"></script>
 <script src="market-snapshot.js"></script>
+<script src="post-exit.js"></script>
 <script src="market-data.js"></script>
 <script src="points.js"></script>
 <script src="context.js"></script>
@@ -4588,8 +4591,10 @@ async function applyMarketDataToTrade(trade,config){
  if(!m.enabled||!trade||trade.kind==='SWING'||!trade.date||!trade.instrument)return none;
  const levels=FJMarket.isOn(m,'snapshotLevels');
  const autoTest=FJMarket.isOn(m,'autoTest');
+ const postOn=FJMarket.isOn(m,'postExit');
  // Obchod bez snímku: snímek mohl přijít zpětně (Doplnit svíčky a snímky…, bf-<id>).
- if(!trade.marketSnapshot&&!autoTest&&!FJMarket.isOn(m,'snapshot'))return none;
+ const snapOn=!!(trade.marketSnapshot||autoTest||FJMarket.isOn(m,'snapshot'));
+ if(!snapOn&&!postOn)return none;
  let files=null;
  try{files=await window.desktopAPI?.marketDataFor?.({root:normalizeInstrumentCode(trade.instrument),day:trade.date})}catch{files=null}
  const cfg=config||taxonomyConfig();
@@ -4600,15 +4605,37 @@ async function applyMarketDataToTrade(trade,config){
  // uložený jen když je úplnější.
  const later=!files?.ok?null:trade.marketSnapshot?.executionId?files.snapshots?.[trade.marketSnapshot.executionId]||null
   :FJMarket.isOn(m,'snapshot')?files.snapshots?.[FJSnapshot.backfillExecutionId(trade)]||null:null;
- const r=FJSnapshot.applyMarketData(input,{
+ let r=!snapOn?{trade,changed:[]}:FJSnapshot.applyMarketData(input,{
   snapshot:later||null,
   levels,autoTest,types:m.levelTypes,n:m.levelsN,pct:m.valueAreaPct,
   isHidden:key=>!known.has(key)||FJTaxonomy.isHidden('NEAR_LEVEL',key,cfg),
   dayFile:files?.ok?files.dayFile:null,prevFile:files?.ok?files.prevFile:null,prevComplete:!!files?.prevComplete
  });
- if(!r.changed.length)return none;
  if(r.changed.includes('levels')||r.changed.includes('testState'))FJTaxonomy.setNearLevels(r.trade,r.trade.nearLevels,false);
- return r;
+ // Pohyb ceny po výstupu (konektor v11, záloha ze svíček dne) – jen prázdná
+ // / dříve načtená pole, ruční hodnota má přednost (FJPostExit.applyPostExit).
+ if(postOn&&typeof applyPostExitFromMarket==='function'){
+  const p=applyPostExitFromMarket(r.changed.length?r.trade:trade,files,m);
+  if(p.changed)r={trade:p.trade,changed:[...r.changed,'postExit']};
+ }
+ return r.changed.length?r:none;
+}
+function applyPostExitFromMarket(trade,files,m){
+ const none={trade,changed:false};
+ if(!trade||trade.postExitSource==='manual'||!postExitApplies(trade.fillStatus,trade.exitPrice))return none;
+ const tick=getTickSizeForInstrument(trade.instrument);
+ const id=FJPostExit.lastExitExecutionId(trade);
+ const stored=files?.ok?files.postExits||{}:{};
+ const rec=(id&&stored[id])||stored['pe-'+trade.id]||trade.postExitMarket||null;
+ let res=rec&&rec.ticksComplete?FJPostExit.fromTicks(trade,rec,tick):null;
+ if(!res&&files?.ok&&files.dayFile){
+  const exitIso=rec?.time||FJPostExit.localIso(trade.date,trade.exitTime);
+  res=FJPostExit.fromBars(trade,files.dayFile,exitIso,rec?.minutes||m.postExitMinutes||30,tick);
+ }
+ if(!res)return none;
+ const out=FJPostExit.applyPostExit(trade,res);
+ if(out.changed)applyPostExitFields(out.trade,settings,{deriveCourse:false});
+ return out;
 }
 // Svíčky dne uložené (konektor, zpětné doplnění) → průchod u obchodů aktivního
 // deníku z toho dne (a u obchodů dalších dnů, kterým chybí včerejšek).
@@ -6357,6 +6384,18 @@ function openModal(t=null,{title}={}){
  setTickInput('postExitFavorableTicks',(t&&t.postExitFavorableTicks!=null&&t.postExitFavorableTicks!=='')?t.postExitFavorableTicks:'');
  setTickInput('postExitAdverseTicks',(t&&t.postExitAdverseTicks!=null&&t.postExitAdverseTicks!=='')?t.postExitAdverseTicks:'');
  if($('postExitAdverseFirst'))$('postExitAdverseFirst').value=(t&&t.postExitAdverseFirst)?'ano':'ne';
+ {
+  // Odkud jsou čísla po výstupu (Data trhu → pohyb po výstupu). Ruční změna
+  // při uložení zdroj přepne na ruční (FJPostExit.sourceAfterEdit).
+  const note=$('postExitSourceNote');
+  const src=t&&t.postExitSource;
+  const min=t&&t.observedMinutes?` (${t.observedMinutes} min po výstupu)`:'';
+  if(note){
+   note.textContent=src==='nt8-ticks'?`Načteno z ticků NinjaTraderu${min}. Změna kteréhokoli pole = ruční hodnota, ta se už nepřepíše.`
+    :src==='bars-estimate'?`Odhad z minutových svíček${min} – ticky nebyly k dispozici; pořadí ve stejné minutě je odhad. Ověř a případně přepiš.`:'';
+   note.style.display=note.textContent?'':'none';
+  }
+ }
  for(const id of ['mfeTicks','maeTicks'])setTickInput(id,(t&&t[id]!=null&&t[id]!=='')?t[id]:'');
  if($('observedMinutes'))$('observedMinutes').value=(t&&t.observedMinutes!=null&&t.observedMinutes!=='')?t.observedMinutes:'';
  // Uložená ruční hodnota drží pole v ručním režimu – ani po smazání se pak
@@ -7572,6 +7611,9 @@ $('tradeForm').addEventListener('submit',async e=>{
     if(obj[key]!=null&&!derived&&source)obj[key+'Source']=source;else delete obj[key+'Source'];
    }
   }
+  // Pohyb po výstupu načtený z trhu: změní-li uživatel kterékoli ze čtyř polí,
+  // hodnoty jsou ruční a další načtení je nepřepíše (FJPostExit.applyPostExit).
+  if(typeof FJPostExit!=='undefined'){const src=FJPostExit.sourceAfterEdit(existing,obj);if(src)obj.postExitSource=src;else delete obj.postExitSource}
   // Cílové hladiny: typ + cena. Bez ceny se uloží jen typ (R hladiny pak nejde
   // spočítat, ale informace o typu se neztratí).
   // Cena targetu se chová jako cena SL: ruční má přednost, pole v režimu
@@ -7815,6 +7857,9 @@ function combineTradeObjects(list,src=settings){
   ...(()=>{const src=list.find(t=>t.slPriceSource&&t.slPrice!=null);return src?{slPriceSource:src.slPriceSource}:{}})(),
   // Snímek trhu a výběr signální svíčky: z první nohy, která je má.
   ...(list.find(t=>t.marketSnapshot)?{marketSnapshot:list.find(t=>t.marketSnapshot).marketSnapshot}:{}),
+  // Pohyb po výstupu patří k poslednímu výstupu pozice.
+  ...(()=>{const src=[...list].reverse().find(t=>t.postExitMarket);return src?{postExitMarket:src.postExitMarket}:{}})(),
+  ...(()=>{const src=list.find(t=>t.postExitSource);return src?{postExitSource:src.postExitSource}:{}})(),
   ...(list.find(t=>t.signalBarOffset!=null)?{signalBarOffset:list.find(t=>t.signalBarOffset!=null).signalBarOffset}:{}),
   ...(list.find(t=>Array.isArray(t.marketLevelsApplied))?{marketLevelsApplied:list.find(t=>Array.isArray(t.marketLevelsApplied)).marketLevelsApplied}:{}),
   journalId:first.journalId
@@ -8026,7 +8071,7 @@ function settingsDefaults(){
    snapshotLevelsN:{controls:{marketLevelsN:String(M.levelsN)}},
    snapshotLevelTypes:{changed:()=>Object.keys(mk()?.levelTypes||{}).length>0,reset:()=>saveMarketSettings({levelTypes:Object.fromEntries(FJSnapshot.LEVEL_TYPES.map(t=>[t.key,true]))})}
   },
-  marketData:{marketVa:{controls:{marketVaPct:String(M.valueAreaPct)}},marketLiveRoots:{controls:{marketLiveRoots:''}}},
+  marketData:{marketVa:{controls:{marketVaPct:String(M.valueAreaPct)}},marketLiveRoots:{controls:{marketLiveRoots:''}},marketPostExit:{controls:{marketPostExitMinutes:String(M.postExitMinutes)}}},
   account:{accountBasics:{controls:{startingBalance:'100000',usdCzkRate:'23'},save:'saveSettings'}},
   risk:{risk:{controls:{riskMaxDailyDrawdown:'',riskDailyLossTolBelow:'',riskDailyLossTolAbove:'',riskMaxTotalDrawdown:'',riskMaxSlPerDay:'',riskMaxConsecutiveSl:'',riskMaxTradesPerDay:'',riskMaxProfitTradesPerDay:'',riskProfitTargetPerDay:''},save:'saveRiskSettings'}},
   breakEven:{breakEven:{controls:{breakEvenEnabled:'ne',breakEvenThreshold:'0',autoMergeLegs:'ano'},save:'saveBreakEvenSettings'}},
@@ -8258,7 +8303,7 @@ async function renderLtaSettings(){
 // lta-levels/settings.json, snímek v market-data/settings.json.
 // Kde se který přepínač Dat trhu (FJMarket.FEATURES) kreslí – každý právě
 // jednou. snapshotLevels má vlastní přepínač (#levelsSnapshotOn).
-const MARKET_FEATURE_HOME={ltaExport:'ltaFeatures',ltaWarnings:'ltaFeatures',marketBars:'marketFeatures',snapshot:'marketFeatures',
+const MARKET_FEATURE_HOME={ltaExport:'ltaFeatures',ltaWarnings:'ltaFeatures',marketBars:'marketFeatures',snapshot:'marketFeatures',postExit:'marketFeatures',
  signalBar:'mapFeatures',snapshotLevels:'levelsSnapshotOn',autoTest:'snapshotFeatures',csvColumns:'exportFeatures'};
 function renderLevelsViewSettings(){
  if(!$('levelsViewMap'))return;
@@ -8338,6 +8383,8 @@ async function renderMarketSnapshotPanel(s){
  panel.style.display=on?'':'none';
  if(!on)return;
  if(document.activeElement!==$('marketVaPct'))$('marketVaPct').value=s.valueAreaPct;
+ if($('marketPostExitMinutes')&&document.activeElement!==$('marketPostExitMinutes'))$('marketPostExitMinutes').value=s.postExitMinutes??30;
+ if($('marketPostExitPanel'))$('marketPostExitPanel').style.display=s.enabled&&FJMarket.isOn(s,'postExit')?'':'none';
  if(document.activeElement!==$('marketLevelsN'))$('marketLevelsN').value=s.levelsN;
  if(document.activeElement!==$('marketLiveRoots'))$('marketLiveRoots').value=(s.liveTickRoots||[]).join(', ');
  const notes=[];
@@ -8350,6 +8397,7 @@ async function renderMarketSnapshotPanel(s){
 }
 (()=>{
  $('marketVaPct')?.addEventListener('change',()=>saveMarketSettings({valueAreaPct:Number($('marketVaPct').value)}));
+$('marketPostExitMinutes')?.addEventListener('change',()=>saveMarketSettings({postExitMinutes:Number($('marketPostExitMinutes').value)}));
  $('marketLevelsN')?.addEventListener('change',()=>saveMarketSettings({levelsN:Number($('marketLevelsN').value)}));
  $('marketLiveRoots')?.addEventListener('change',()=>saveMarketSettings({liveTickRoots:$('marketLiveRoots').value}));
  $('side')?.addEventListener('change',()=>{if(typeof renderSignalBar==='function')renderSignalBar()});
@@ -9783,6 +9831,8 @@ function mapCapturedTrade(e,images=[],jSettings=settings){
   ...(e.sourceExecutionId?{exitExecutionId:String(e.sourceExecutionId)}:{}),
   // Snímek trhu při vstupu (Data trhu, J3) – posílá ho main jen se zapnutým snímkem.
   ...(e.marketSnapshot&&typeof e.marketSnapshot==='object'?{marketSnapshot:e.marketSnapshot}:{}),
+  // Pohyb ceny po výstupu z ticků (konektor v11) – použije ho applyMarketDataToTrade.
+  ...(e.postExitMarket&&typeof e.postExitMarket==='object'?{postExitMarket:e.postExitMarket}:{}),
   // MFE/MAE naměřené konektorem (u NinjaTraderu Execution.MaxPrice/MinPrice
   // vstupů, viz excursionTicks v main.js). Příznak Source odliší měření od
   // ručního zadání i od dopočtu z výstupní ceny; bez hodnoty se pole vůbec

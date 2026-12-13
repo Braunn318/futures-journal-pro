@@ -26,6 +26,7 @@
     { key: 'signalBar', label: 'Náhled a výběr signální svíčky v kartě Setup', desc: 'Posledních 5 svíček před vstupem; klikem se vybere jiná. Zavření vůči vlastnímu VPOC a objem vůči mediánu 20 předchozích (dopočet, neukládá se).', recommended: true, ready: true, requires: ['snapshot'] },
     { key: 'snapshotLevels', label: 'Doplňování řádků hladin ze snímku', desc: 'Netestované VPOC 30m, VPOC / VAH / VAL dne a včerejška, high / low seance a včerejška do Hladin v blízkosti – N nejbližších nad a pod vstupem. Ruční řádky se nikdy nepřepíšou.', recommended: true, ready: true, requires: ['snapshot'] },
     { key: 'autoTest', label: 'Test / netest doplněný ze svíček', desc: 'U řádků bez ručního test / netest doplní ze svíček dne, jestli se cena hladiny v seanci před vstupem dotkla (test) nebo ne (netest). Jde ručně přepsat.', recommended: true, ready: true, requires: ['snapshot'] },
+    { key: 'postExit', label: 'Pohyb ceny po výstupu z ticků', desc: 'N minut po uzavření pozice konektor NT8 (verze 11) spočte z ticků, kam až cena došla ve směru zisku a proti a co přišlo dřív. Doplní „Ticky po výstupu“, „Protipohyb přišel dřív?“ a „Sledováno po výstupu“ – jen prázdná pole, ručně přepsatelné. Bez ticků odhad z minutových svíček (označený).', recommended: true, ready: true, requires: ['marketBars'] },
     { key: 'csvColumns', label: 'Nové sloupce v CSV', desc: 'Na konec CSV (Deník i Reporty) přidá „Signální svíčka vůči VPOC“, „Objem signální svíčky ×“ a „Hladina n: zdroj“. Ostatní sloupce se nemění.', recommended: false, ready: true }
   ]);
   const BY_KEY = Object.freeze(Object.fromEntries(FEATURES.map(f => [f.key, f])));
@@ -35,6 +36,7 @@
     configured: false, // hlavní vypínač už byl někdy zapnutý (doporučená sada se zapne jen poprvé)
     features: Object.freeze(Object.fromEntries(FEATURES.map(f => [f.key, false]))),
     levelsN: 3,          // řádky Hladin ze snímku: N nejbližších nad a N pod vstupem
+    postExitMinutes: 30, // okno pohybu ceny po výstupu (minuty)
     valueAreaPct: 70,    // value area (VAH / VAL) v % objemu
     levelTypes: Object.freeze({}), // vypnuté typy řádků ze snímku { DAY_VAH: false }
     liveTickRoots: Object.freeze([]) // instrumenty pro živé ticky konektoru; prázdné = automaticky (co se obchoduje)
@@ -61,6 +63,7 @@
       configured: s.configured === true,
       features: Object.fromEntries(FEATURES.map(x => [x.key, f[x.key] === true])),
       levelsN: clampInt(s.levelsN, 0, 20, DEFAULT_SETTINGS.levelsN),
+      postExitMinutes: clampInt(s.postExitMinutes, 1, 240, DEFAULT_SETTINGS.postExitMinutes),
       valueAreaPct: clampInt(s.valueAreaPct, 50, 95, DEFAULT_SETTINGS.valueAreaPct),
       // Ukládají se jen vypnuté typy – nový typ je tak zapnutý.
       levelTypes: Object.fromEntries(Object.entries(types).filter(([k, v]) => known.has(k) && v === false)),

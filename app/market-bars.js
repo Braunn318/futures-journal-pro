@@ -106,11 +106,12 @@
       const root = rootOf(req?.root || req?.instrumentFull);
       const day = String(req?.day || '');
       if (!root || !DAY_RE.test(day)) return null;
-      // Typ: 'bars' = svíčky dne (kořen + den), 'snapshot' = snímek při vstupu (exekuce).
-      const type = req.type === 'snapshot' ? 'snapshot' : 'bars';
+      // Typ: 'bars' = svíčky dne (kořen + den), 'snapshot' = snímek při vstupu (exekuce),
+      // 'postexit' = pohyb ceny po výstupu (exekuce výstupu, okno `minutes`).
+      const type = req.type === 'snapshot' || req.type === 'postexit' ? req.type : 'bars';
       const executionId = String(req.executionId || '');
-      if (type === 'snapshot' && !executionId) return null;
-      const same = items.find(it => active(it) && it.type === type && (type === 'snapshot' ? it.executionId === executionId : it.root === root && it.day === day));
+      if (type !== 'bars' && !executionId) return null;
+      const same = items.find(it => active(it) && it.type === type && (type !== 'bars' ? it.executionId === executionId : it.root === root && it.day === day));
       if (same) {
         if (!same.instrumentFull && req.instrumentFull) same.instrumentFull = String(req.instrumentFull);
         return same;
@@ -122,6 +123,9 @@
         instrumentFull: String(req.instrumentFull || ''),
         time: String(req.time || ''),
         reason: String(req.reason || ''),
+        // Pohyb po výstupu: rozdat až po skončení okna (ms od epochy).
+        minutes: Number(req.minutes) > 0 ? Math.round(Number(req.minutes)) : 0,
+        notBefore: Number(req.notBefore) > 0 ? Number(req.notBefore) : 0,
         batch, state: 'pending', tries: 0, takenAt: null, error: null
       };
       items.push(it);
@@ -147,7 +151,7 @@
       const out = [];
       for (const it of items) {
         if (out.length >= max) break;
-        if (it.state !== 'pending' || !accept(it)) continue;
+        if (it.state !== 'pending' || (it.notBefore && it.notBefore > now()) || !accept(it)) continue;
         it.state = 'inflight';
         it.tries += 1;
         it.takenAt = now();
@@ -219,7 +223,8 @@
   // Konektor v5 čte jen prvních pět sloupců (a dostává jen svíčky).
   function requestsText(list) {
     const clean = v => String(v || '').replace(/[\t\r\n]/g, ' ');
-    return (list || []).map(r => [r.id, r.root, r.instrumentFull, r.day, r.time, r.type || 'bars', r.executionId].map(clean).join('\t') + '\n').join('');
+    // 8. sloupec (konektor v11): minuty okna pohybu po výstupu.
+    return (list || []).map(r => [r.id, r.root, r.instrumentFull, r.day, r.time, r.type || 'bars', r.executionId, ...(r.type === 'postexit' ? [r.minutes || ''] : [])].map(clean).join('\t') + '\n').join('');
   }
 
   return { FILE_VERSION, rootOf, normalizeBarsPayload, shouldReplace, isComplete, createMarketQueue, timeForDay, planBackfill, requestsText };

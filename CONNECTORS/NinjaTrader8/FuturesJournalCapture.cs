@@ -11,7 +11,7 @@ using NinjaTrader.NinjaScript;
 #endregion
 
 // Futures Journal PRO – NinjaTrader 8 Execution + Position Sync Connector
-// FJ_CONNECTOR_VERSION: 10
+// FJ_CONNECTOR_VERSION: 11
 // (Zvyš při každé změně toho, co konektor posílá – aplikace podle toho pozná
 // zastaralou instalaci v NT a jednou nabídne přeinstalaci.)
 // Exekuce se posílají okamžitě. Úplný stav pozic se posílá při každé změně
@@ -63,7 +63,9 @@ namespace NinjaTrader.NinjaScript.AddOns
         // cenu SL a targetů. Jen čtení stavu příkazů, konektor nic neposílá do NT.
         // Vypnutí: SEND_ORDER_UPDATES = false.
         private const bool SEND_ORDER_UPDATES = true;
-        private const string CONNECTOR_VERSION = "10";
+        // Verze 11: pohyb ceny po výstupu (požadavek "postexit" → zpráva
+        // "market_postexit": high / low okna N minut po výstupu a jejich časy z ticků).
+        private const string CONNECTOR_VERSION = "11";
         private static int marketPolling = 0;
         private Timer syncTimer;
         // NinjaTrader umí znovu vyvolat ExecutionUpdate pro fill, který už jednou
@@ -490,6 +492,8 @@ namespace NinjaTrader.NinjaScript.AddOns
                         if (f.Length < 5 || f[0].Length == 0) continue;
                         // Sloupce: id, kořen, kontrakt, den, čas, typ, exekuce.
                         if (f.Length >= 7 && f[5] == "snapshot") await SendMarketSnapshot(f[0], f[1], f[2], f[3], f[4], f[6]);
+                        // Sloupec 8 (verze 11): minuty okna pohybu po výstupu.
+                        else if (f.Length >= 7 && f[5] == "postexit") await SendPostExit(f[0], f[1], f[2], f[3], f[4], f[6], f.Length >= 8 ? f[7] : "30");
                         else await SendMarketBars(f[0], f[1], f[2], f[3], f[4]);
                     }
                 }
@@ -911,6 +915,111 @@ namespace NinjaTrader.NinjaScript.AddOns
                 "\"time\":\"" + Escape(timeIso) + "\"," +
                 "\"tradingHours\":\"" + Escape(hoursName) + "\"," +
                 "\"timeZone\":\"" + Escape(NtTimeZoneId()) + "\"," +
+                (error != null
+                    ? "\"error\":\"" + Escape(error.Replace("\r", " ").Replace("\n", " ")) + "\""
+                    : body.ToString()) +
+            "}";
+            await PostJson(json);
+        }
+
+        // ---------------- Pohyb ceny po výstupu (verze 11) ----------------
+        // N minut po uzavření pozice aplikace pošle požadavek "postexit" (čas
+        // výstupu, minuty okna). Z ticků (výstup, výstup + N] – historie spojení
+        // do začátku živých ticků, dál živé ticky z paměti (jako snímek) – se
+        // pošle high / low okna a čas, kdy na ně cena POPRVÉ došla. Směr obchodu
+        // ani cenu výstupu konektor nepotřebuje, ticky proti / ve směru spočte
+        // aplikace. ticksComplete = ticky pokrývají celé okno.
+        private async System.Threading.Tasks.Task SendPostExit(string id, string root, string full, string day, string timeIso, string executionId, string minutesText)
+        {
+            string error = null;
+            string instrumentFull = full ?? "";
+            StringBuilder body = new StringBuilder();
+            int minutes;
+            if (!int.TryParse(minutesText, NumberStyles.Integer, CultureInfo.InvariantCulture, out minutes) || minutes <= 0 || minutes > 240) minutes = 30;
+            try
+            {
+                DateTime exitUtc;
+                if (!DateTime.TryParse(timeIso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out exitUtc))
+                    error = "bad_time";
+                else
+                {
+                    DateTime from = DateTime.SpecifyKind(exitUtc, DateTimeKind.Utc).ToLocalTime();
+                    DateTime to = from.AddMinutes(minutes);
+                    Instrument instrument = ResolveInstrument(full, root, from);
+                    TradingHours hours = instrument == null ? null : (!string.IsNullOrEmpty(MARKET_TRADING_HOURS)
+                        ? TradingHours.Get(MARKET_TRADING_HOURS)
+                        : (instrument.MasterInstrument != null ? instrument.MasterInstrument.TradingHours : null));
+                    if (instrument == null) error = "instrument_not_found";
+                    else if (hours == null) error = "no_trading_hours";
+                    else
+                    {
+                        instrumentFull = instrument.FullName ?? "";
+                        var hTimes = new List<DateTime>(); var hPrices = new List<double>();
+                        string tickError = await WithTicks(instrument, hours, from.AddSeconds(-1), to.AddSeconds(1), b =>
+                        {
+                            for (int i = 0; i < b.Count; i++)
+                            {
+                                DateTime t = b.GetTime(i);
+                                if (t < from || t > to) continue;
+                                double p = b.GetClose(i);
+                                if (!IsUsablePrice(p)) continue;
+                                hTimes.Add(t); hPrices.Add(p);
+                            }
+                            return null;
+                        });
+                        if (tickError != null) { hTimes.Clear(); hPrices.Clear(); }
+                        var lTimes = new List<DateTime>(); var lPrices = new List<double>(); var lVolumes = new List<double>();
+                        DateTime liveSince = LiveSlice(instrument, from.AddTicks(-1), to, lTimes, lPrices, lVolumes);
+                        bool hasLive = liveSince != DateTime.MaxValue && lTimes.Count > 0;
+
+                        double hi = double.MinValue, lo = double.MaxValue;
+                        DateTime hiAt = DateTime.MinValue, loAt = DateTime.MinValue, last = DateTime.MinValue, histEnd = DateTime.MinValue;
+                        Action<DateTime, double> take = (t, p) =>
+                        {
+                            if (p > hi) { hi = p; hiAt = t; }
+                            if (p < lo) { lo = p; loAt = t; }
+                            if (t > last) last = t;
+                        };
+                        for (int i = 0; i < hTimes.Count; i++)
+                        {
+                            if (hasLive && hTimes[i] >= liveSince) continue;
+                            take(hTimes[i], hPrices[i]);
+                            if (hTimes[i] > histEnd) histEnd = hTimes[i];
+                        }
+                        for (int i = 0; i < lTimes.Count; i++) take(lTimes[i], lPrices[i]);
+
+                        if (hi == double.MinValue) error = tickError ?? "no_ticks";
+                        else
+                        {
+                            bool complete = hasLive
+                                ? (liveSince <= from + LIVE_JOIN || (histEnd != DateTime.MinValue && liveSince - histEnd <= LIVE_JOIN))
+                                : last >= to.AddMinutes(-1);
+                            body.Append("\"minutes\":").Append(minutes)
+                                .Append(",\"until\":\"").Append(to.ToUniversalTime().ToString("o")).Append("\"")
+                                .Append(",\"high\":").Append(Num(hi))
+                                .Append(",\"highTime\":\"").Append(hiAt.ToUniversalTime().ToString("o")).Append("\"")
+                                .Append(",\"low\":").Append(Num(lo))
+                                .Append(",\"lowTime\":\"").Append(loAt.ToUniversalTime().ToString("o")).Append("\"")
+                                .Append(",\"ticksComplete\":").Append(complete ? "true" : "false")
+                                .Append(",\"ticksUntil\":\"").Append(last.ToUniversalTime().ToString("o")).Append("\"");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "error: " + ex.Message;
+            }
+
+            string json = "{" +
+                "\"source\":\"ninjatrader\"," +
+                "\"type\":\"market_postexit\"," +
+                "\"requestId\":\"" + Escape(id) + "\"," +
+                "\"executionId\":\"" + Escape(executionId) + "\"," +
+                "\"root\":\"" + Escape(root) + "\"," +
+                "\"instrumentFull\":\"" + Escape(instrumentFull) + "\"," +
+                "\"tradeDay\":\"" + Escape(day) + "\"," +
+                "\"time\":\"" + Escape(timeIso) + "\"," +
                 (error != null
                     ? "\"error\":\"" + Escape(error.Replace("\r", " ").Replace("\n", " ")) + "\""
                     : body.ToString()) +

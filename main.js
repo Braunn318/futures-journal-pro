@@ -10,6 +10,7 @@ const FJTaxonomy = require('./app/taxonomy.js');
 const FJPoints = require('./app/points.js');
 const FJSnapshot = require('./app/market-snapshot.js');
 const FJOrderPlan = require('./app/order-plan.js');
+const FJPostExit = require('./app/post-exit.js');
 
 // Screenshoty obchodů se nedrží v JSONu deníku, ale jako obyčejné soubory, na
 // které deník odkazuje adresou "fjimg://store/<otisk>.<přípona>" (viz sekce
@@ -2175,6 +2176,7 @@ function resumeAfterShotJobs() {
 const LIVE_CAPTURE = {
   shots: (label, account) => takeScreenshots(label, account),
   afterShot: info => { if (typeof scheduleAfterShot === 'function') scheduleAfterShot(info); },
+  afterClose: info => { try { if (typeof marketAfterPositionClosed === 'function') marketAfterPositionClosed(info); } catch (error) { logError('Data trhu – pohyb po výstupu', error); } },
   emit: event => {
     const stored = appendCaptureEvent(event, 'ninjatrader');
     try { marketAfterTradeClosed(event); } catch (error) { logError('Data trhu – požadavek na svíčky', error); }
@@ -2604,6 +2606,8 @@ async function applyExecution(state, payload, ctx = LIVE_CAPTURE) {
   } else {
     rememberClosedEntry(current);
     delete state.positions[key];
+    // Pohyb ceny po výstupu (Data trhu → postExit): požadavek až po skončení okna.
+    if (ctx.afterClose) ctx.afterClose({ executionId, instrument: current.instrument, instrumentFull: current.instrumentFull, time });
     if (ctx.afterShot) ctx.afterShot({
       positionId: current.positionId, account: current.account, instrument: current.instrument,
       instrumentFull: current.instrumentFull, source: 'ninjatrader'
@@ -2820,6 +2824,13 @@ async function processCTraderClose(payload) {
 async function processIncomingPayload(payload, source='external') {
   // Snímek trhu při vstupu (Data trhu, J3): jen se připojí k pozici / obchodu,
   // do historie událostí se nezapisuje.
+  // Pohyb ceny po výstupu (konektor v11) – jen se uloží, do historie událostí ne.
+  if (payload?.type === 'market_postexit' && source === 'ninjatrader') {
+    const attached = await withCaptureLock(() => processMarketPostExit(payload));
+    if (payload.requestId) marketQueue().done(String(payload.requestId), !payload.error, payload.error || null);
+    notifyMarketProgress();
+    return { id: 'market_postexit', attached };
+  }
   if (payload?.type === 'market_snapshot' && source === 'ninjatrader') {
     const attached = await withCaptureLock(() => processMarketSnapshot(payload));
     if (payload.requestId) marketQueue().done(String(payload.requestId), !payload.error, payload.error || null);
@@ -3443,7 +3454,8 @@ ipcMain.handle('capture:ninjaConnectorStatus', async () => {
     const currentVersion = ninjaConnectorVersion(ninjaConnectorTemplateSource());
     const settings = readCaptureSettings();
     const marketRequired = marketOn('snapshot') ? snapshotConnectorRequired(marketStore().getSettings()) : marketOn('marketBars') ? MARKET_CONNECTOR_VERSION : NT_CONNECTOR_BASE_VERSION;
-    const requiredVersion = settings.ntOrderPrices !== false ? Math.max(marketRequired, ORDER_PLAN_CONNECTOR_VERSION) : marketRequired;
+    const orderRequired = settings.ntOrderPrices !== false ? Math.max(marketRequired, ORDER_PLAN_CONNECTOR_VERSION) : marketRequired;
+    const requiredVersion = marketOn('postExit') ? Math.max(orderRequired, typeof POSTEXIT_CONNECTOR_VERSION === 'number' ? POSTEXIT_CONNECTOR_VERSION : 11) : orderRequired;
     const status = await ninjaConnectorStatus({ documentsDir: app.getPath('documents'), currentVersion, requiredVersion, fsApi: fs, apiKey: settings._readFailed ? undefined : settings.apiKey });
     // Pamatuje si, že konektor kdy nainstalovaný byl – upozornění po
     // aktualizaci NT8 pak platí i tehdy, když ho aktualizace odstranila.
@@ -3766,7 +3778,7 @@ function storeSnapshot(root, day, snap) {
 // otevřené pozice a kořeny, pro které jsou za posledních 30 dní uložené
 // svíčky dne nebo snímky (= co se obchoduje).
 function marketWatchList() {
-  if (!marketOn('snapshot')) return [];
+  if (!marketOn('snapshot') && !marketOn('postExit')) return [];
   const out = new Map();
   const add = (root, full = '') => { const r = FJMarketBarsMain().rootOf(root || full); if (r && !out.has(r)) out.set(r, { root: r, instrumentFull: String(full || '').replace(/[\t\r\n]/g, ' ') }); else if (r && full && !out.get(r).instrumentFull) out.get(r).instrumentFull = String(full); };
   const manual = marketSettingsNow().liveTickRoots || [];
@@ -3841,8 +3853,97 @@ function marketAfterEntry(entry) {
 function marketTakeForConnector(version) {
   const bars = marketOn('marketBars');
   const snapshots = marketOn('snapshot') && Number(version) >= SNAPSHOT_CONNECTOR_VERSION;
-  if (!bars && !snapshots) return [];
-  return marketQueue().take(1, it => (it.type === 'snapshot' ? snapshots : bars));
+  const postExits = marketOn('postExit') && Number(version) >= (typeof POSTEXIT_CONNECTOR_VERSION === 'number' ? POSTEXIT_CONNECTOR_VERSION : 11);
+  if (!bars && !snapshots && !postExits) return [];
+  return marketQueue().take(1, it => (it.type === 'snapshot' ? snapshots : it.type === 'postexit' ? postExits : bars));
+}
+// ---- Pohyb ceny po výstupu (Data trhu → postExit, konektor v11) ----
+// Po úplném uzavření pozice se zařadí požadavek `postexit`, který konektor
+// dostane až po skončení okna (notBefore). Odpověď market_postexit (high / low
+// a jejich časy z ticků v okně) se uloží podle dne a exekuce výstupu do
+// <userData>/market-postexit/<KOŘEN>/<den>.json, přidá se k neimportovaným
+// trade_closed a renderer ji použije přes market:dataFor (FJPostExit).
+const POSTEXIT_CONNECTOR_VERSION = 11;
+function marketAfterPositionClosed(info) {
+  if (!info?.executionId || !marketOn('postExit')) return null;
+  const minutes = marketSettingsNow().postExitMinutes || 30;
+  const at = Date.parse(info.time || '');
+  if (!Number.isFinite(at)) return null;
+  return marketQueue().enqueue({ type: 'postexit', executionId: String(info.executionId), root: info.instrument || info.instrumentFull, instrumentFull: info.instrumentFull || '', day: localDateOf(info.time), time: new Date(at).toISOString(), minutes, notBefore: at + minutes * 60000 + 30000, reason: 'close' });
+}
+function postExitStoreFile(root, day) {
+  const r = FJMarketBarsMain().rootOf(root);
+  if (!r || !/^[A-Z0-9_.-]{1,20}$/.test(r) || !/^\d{4}-\d{2}-\d{2}$/.test(String(day))) return null;
+  return path.join(app.getPath('userData'), 'market-postexit', r, day + '.json');
+}
+function readStoredPostExits(root, day) {
+  const file = postExitStoreFile(root, day);
+  if (!file) return {};
+  try { const data = JSON.parse(fs.readFileSync(file, 'utf8')); return data && typeof data === 'object' ? data : {}; } catch { return {}; }
+}
+// Úplnější (ticky pokrývají celé okno) nahradí neúplné, opačně nikdy.
+function storePostExit(root, day, rec) {
+  const file = postExitStoreFile(root, day);
+  if (!file || !rec?.executionId) return false;
+  const all = readStoredPostExits(root, day);
+  const old = all[rec.executionId];
+  if (old && (old.ticksComplete === true || rec.ticksComplete !== true)) return false;
+  all[rec.executionId] = rec;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file + '.tmp', JSON.stringify(all), 'utf8');
+  fs.renameSync(file + '.tmp', file);
+  return true;
+}
+function normalizePostExitPayload(p) {
+  const num = v => { const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1e12 ? n : null; };
+  const executionId = String(p?.executionId || '');
+  const high = num(p?.high), low = num(p?.low);
+  if (!executionId || high == null || low == null || high < low || !Number.isFinite(Date.parse(p?.time || ''))) return null;
+  return {
+    executionId, time: String(p.time), until: String(p.until || ''), minutes: Number(p.minutes) > 0 ? Number(p.minutes) : null,
+    high, highTime: String(p.highTime || ''), low, lowTime: String(p.lowTime || ''),
+    ticksComplete: p.ticksComplete === true, ticksUntil: String(p.ticksUntil || ''),
+    instrumentFull: String(p.instrumentFull || ''), receivedAt: new Date().toISOString()
+  };
+}
+function processMarketPostExit(payload) {
+  const root = payload?.root || payload?.instrumentFull;
+  const day = String(payload?.tradeDay || '') || localDateOf(payload?.time || '');
+  const rec = marketOn('postExit') ? normalizePostExitPayload(payload) : null;
+  // Bez úplných ticků: záloha z minutových svíček – den se vyžádá znovu
+  // (okno už skončilo, soubor dne pak svíčky po výstupu obsahuje).
+  if ((!rec || !rec.ticksComplete) && marketOn('postExit') && marketOn('marketBars') && root && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    try { marketQueue().enqueue({ root, instrumentFull: payload?.instrumentFull || '', day, time: payload?.time || FJMarketBarsMain().timeForDay(day), reason: 'postExit' }); } catch (error) { logError('Data trhu – svíčky po výstupu', error); }
+  }
+  if (!rec) {
+    if (payload?.error) logInfo('Data trhu', 'pohyb po výstupu ' + (payload.executionId || '') + ' nepřišel: ' + payload.error);
+    return false;
+  }
+  let stored = false;
+  try { stored = storePostExit(root, day, rec); } catch (error) { logError('Data trhu – uložení pohybu po výstupu', error); }
+  try {
+    const events = readCaptureEvents();
+    let changed = 0;
+    for (const e of events) {
+      if (e.type === 'trade_closed' && !e.imported && String(e.sourceExecutionId || '').replace(/#\d+$/, '') === rec.executionId && (!e.postExitMarket || (rec.ticksComplete && !e.postExitMarket.ticksComplete))) { e.postExitMarket = rec; changed++; }
+    }
+    if (changed) writeCaptureEvents(events);
+  } catch (error) { logError('Data trhu – pohyb po výstupu k obchodu', error); }
+  if (stored) { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:saved', { root: FJMarketBarsMain().rootOf(root), day, postExit: rec.executionId }); } catch { /* okno se zavírá */ } }
+  return stored;
+}
+// Zpětné doplnění pohybu po výstupu (obchody bez načtených hodnot).
+function planBackfillPostExits(trades, batch) {
+  if (!marketOn('postExit')) return 0;
+  const minutes = marketSettingsNow().postExitMinutes || 30;
+  let n = 0;
+  const storedCache = new Map();
+  const storedFor = (root, day) => { const k = root + '|' + day; if (!storedCache.has(k)) storedCache.set(k, readStoredPostExits(root, day)); return storedCache.get(k); };
+  for (const t of trades) {
+    const plan = FJPostExit.planPostExitBackfill({ trades: [t], stored: t ? storedFor(t.instrument, t.date) : {}, minutes });
+    for (const p of plan) if (marketQueue().enqueue({ type: 'postexit', ...p, reason: 'backfill' }, batch)) n++;
+  }
+  return n;
 }
 // Předchozí obchodní den (bez víkendu) pro včerejší VPOC / VAH / VAL: když
 // chybí úplný soubor svíček, zařadí se požadavek na něj (jen se svíčkami).
@@ -3868,7 +3969,7 @@ function marketDataFor(root, day) {
   const M = FJMarketBarsMain();
   const dayFile = store.read(root, day);
   const prevFile = store.read(root, previousWeekday(day));
-  return { dayFile, prevFile, prevComplete: M.isComplete(prevFile), snapshots: readStoredSnapshots(root, day) };
+  return { dayFile, prevFile, prevComplete: M.isComplete(prevFile), snapshots: readStoredSnapshots(root, day), postExits: readStoredPostExits(root, day) };
 }
 ipcMain.handle('market:dataFor', async (_event, query) => {
   try { return { ok: true, ...marketDataFor(String(query?.root || ''), String(query?.day || '')) }; }
@@ -3965,6 +4066,7 @@ ipcMain.handle('market:backfill', async (_event, journalIds) => {
     }
     // Obchody bez snímku a snímky bez 30min svíčky (konektor v9).
     try { snapshots += planBackfillSnapshots(trades, marketBatch); } catch (error) { logError('Data trhu – zpětné snímky', error); }
+    try { snapshots += planBackfillPostExits(trades, marketBatch); } catch (error) { logError('Data trhu – zpětný pohyb po výstupu', error); }
     notifyMarketProgress();
     return { ok: true, batch: marketBatch, count: plan.length + snapshots, snapshots };
   } catch (error) { logError('market:backfill', error); return { ok: false, error: error.message }; }

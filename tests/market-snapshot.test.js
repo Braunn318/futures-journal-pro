@@ -391,8 +391,8 @@ test('konektor v7: živé ticky jako graf, svíčky z minutové historie, pokryt
   const src = readRepoFile('CONNECTORS/NinjaTrader8/FuturesJournalCapture.cs');
   // v9 (Mapa obchodu): navíc VPOC běžící 30min svíčky (bar30mCurrent).
   // v10 (4.8.110): čekající příkazy (order_update) – viz order-plan.test.js.
-  assert.match(src, /FJ_CONNECTOR_VERSION:\s*10\b/);
-  assert.match(src, /CONNECTOR_VERSION = "10"/);
+  assert.match(src, /FJ_CONNECTOR_VERSION:\s*11\b/);
+  assert.match(src, /CONNECTOR_VERSION = "11"/);
   assert.match(src, /bar30mCurrent\\":\{\\"start\\":/, 'v9 posílá rozvíjející se 30min svíčku');
   assert.match(src, /cur\.End > entry && curStart <= entry && cur\.Profile\.Count > 0 && covered\(curStart, entry\)/, 'jen když ticky pokrývají úsek do vstupu');
   // v8: živé ticky od spuštění NT8 bez deníku
@@ -486,6 +486,9 @@ test('main: seznam pro živé ticky – ruční seznam, jinak pozice a co se obc
   settings.s = FJMarket.applyPatch(settings.s, { liveTickRoots: 'es, mes;ES' });
   assert.deepEqual(plain(settings.s.liveTickRoots), ['ES', 'MES']);
   assert.deepEqual(plain(m.marketWatchList()).map(w => w.root), ['ES', 'MES'], 'ruční seznam má přednost');
+  // Pohyb po výstupu (4.8.110) potřebuje živé ticky taky – seznam se vyprázdní až bez obou.
   settings.s = FJMarket.setFeature(settings.s, 'snapshot', false);
+  assert.ok(plain(m.marketWatchList()).length > 0, 'pohyb po výstupu drží živé ticky');
+  settings.s = FJMarket.setFeature(settings.s, 'postExit', false);
   assert.deepEqual(plain(m.marketWatchList()), []);
 });

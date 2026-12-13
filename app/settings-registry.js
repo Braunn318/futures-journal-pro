@@ -119,9 +119,10 @@
 
     // 4 Hladiny a data trhu
     { id: 'marketEnabled', group: 'marketData', name: 'Data z NinjaTraderu – hlavní vypínač', desc: 'Vypnuto = deník se chová jako dřív. První zapnutí zapne doporučenou sadu.', old: P + ' → Data trhu', ids: ['marketEnabled'] },
-    { id: 'marketFeatures', group: 'marketData', name: 'Ukládání minutových svíček dne · Snímek trhu při vstupu', desc: 'Co se z NinjaTraderu sbírá.', old: P + ' → Data trhu', ids: ['marketFeatures'] },
+    { id: 'marketFeatures', group: 'marketData', name: 'Ukládání minutových svíček dne · Snímek trhu při vstupu · Pohyb ceny po výstupu', desc: 'Co se z NinjaTraderu sbírá.', old: P + ' → Data trhu', ids: ['marketFeatures'] },
     { id: 'marketBackfill', group: 'marketData', name: 'Doplnit svíčky a snímky pro dny s obchody', desc: 'Zpětné doplnění, stav konektoru a složka svíček.', old: P + ' → Data trhu', ids: ['marketBarsPanel', 'marketBarsInfo', 'marketConnectorInfo', 'marketBackfill', 'marketCancel', 'marketOpenFolder', 'marketProgress'] },
     { id: 'marketVa', group: 'marketData', name: 'Value area (VAH / VAL) – % objemu', desc: 'Kolik procent objemu dne tvoří value area.', old: P + ' → Data trhu', ids: ['marketSnapshotPanel', 'marketVaPct', 'marketSnapshotConn'] },
+    { id: 'marketPostExit', group: 'marketData', name: 'Pohyb ceny po výstupu – okno (minuty)', desc: 'Jak dlouho po výstupu se z ticků měří pohyb ve směru zisku / proti a co přišlo dřív (výchozí 30).', old: 'nové (4.8.110)', ids: ['marketPostExitPanel', 'marketPostExitMinutes'] },
     { id: 'marketLiveRoots', group: 'marketData', name: 'Živé ticky – instrumenty', desc: 'Které instrumenty konektor sleduje; prázdné = automaticky.', old: P + ' → Data trhu', ids: ['marketLiveRoots'] },
     { id: 'ltaFeatures', group: 'levels', name: 'Export archivu LTA levelů · Upozornění na verzi levelů po vstupu', desc: 'Archiv pro Backtest Lab a hlídání verze levelů.', old: P + ' → Data trhu', ids: ['ltaFeatures'] },
     { id: 'ltaEnabled', group: 'levels', name: 'Import LTA levelů zapnutý', desc: 'Doplňování levelů z LiveTradingAsistent.', old: P + ' → Hladiny → Z LTA souborů (dřív LTA levely)', ids: ['ltaEnabled'] },
