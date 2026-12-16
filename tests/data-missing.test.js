@@ -15,7 +15,7 @@ const path = require('path');
 
 const { loadMain } = require('./helpers/extract');
 
-const NAMES = ['dataLocationConfigPath', 'readDataLocationConfig', 'writeDataLocationConfig', 'dataDirState', 'dataDirMissingError',
+const NAMES = ['dataLocationConfigPath', 'readDataLocationConfig', 'writeDataLocationPatch', 'writeDataLocationConfig', 'dataDirState', 'dataDirMissingError',
   'configuredDataDir', 'resolveDataDir', 'dataDirAvailable', 'logPath', 'settingsPath', 'readSettings', 'dataRoot', 'safeJournalId', 'journalPath',
   'writeJournalFile', 'imagesDirSetting', 'imagesRoot', 'captureSpoolDir', 'captureSpoolPath', 'captureSpool', 'spoolCapturePayload',
   'captureSpoolFiles', 'captureSpoolBusy', 'replayCaptureSpool', 'sendDataDirState', 'checkDataDirBack', 'findDataDirIn'];

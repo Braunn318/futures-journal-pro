@@ -15,7 +15,7 @@ const path = require('path');
 
 const { loadMain } = require('./helpers/extract');
 
-const NAMES = ['dataLocationConfigPath', 'readDataLocationConfig', 'writeDataLocationConfig', 'installDir', 'isInsideInstallDir', 'INSTALL_DIR_ERROR', 'dataDirState', 'checkDataLocationAtStartup'];
+const NAMES = ['dataLocationConfigPath', 'readDataLocationConfig', 'writeDataLocationPatch', 'writeDataLocationConfig', 'installDir', 'isInsideInstallDir', 'INSTALL_DIR_ERROR', 'dataDirState', 'checkDataLocationAtStartup'];
 
 function setup({ answers = [], picks = [] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fj-location-'));

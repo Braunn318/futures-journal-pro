@@ -739,7 +739,7 @@ function importer(journal, activeSettings) {
     }
   };
   const r = loadRenderer([...NAMES, 'courseTicksFromEvent', 'mapCapturedTrade', 'tradeHasSourceEventId', 'appendOrMergeCapturedTrade', 'ltaStatusCache', 'ltaSettings', 'ltaApplyToCapturedTrade'],
-    { settings: activeSettings, Date, window });
+    { settings: activeSettings, Date, window, activeJournalId: 'aktivni' });
   return { r, trades: () => stored.trades };
 }
 const FDXS_JOURNAL = () => ({

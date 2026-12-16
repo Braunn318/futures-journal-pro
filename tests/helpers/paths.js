@@ -55,11 +55,24 @@ function dataRoots() {
   return roots.filter(isDir);
 }
 
+// Složky AI exportu: vlastní (`aiExportDir` v data-location.json, 4.8.110),
+// pak <složka dat>/ai-export.
+function aiExportDirs() {
+  const dirs = [];
+  const userData = process.env.APPDATA ? path.join(process.env.APPDATA, 'futures-journal-pro') : null;
+  if (userData) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(path.join(userData, 'data-location.json'), 'utf8'));
+      if (cfg?.aiExportDir && isDir(cfg.aiExportDir)) dirs.push(cfg.aiExportDir);
+    } catch { /* konfigurace umístění nemusí existovat */ }
+  }
+  return [...dirs, ...dataRoots().map(root => path.join(root, 'ai-export'))];
+}
+
 // Seznam datových souborů deníku k otestování.
 function journalSources() {
   if (process.env.FJ_JOURNAL) return [process.env.FJ_JOURNAL];
-  for (const root of dataRoots()) {
-    const mirror = path.join(root, 'ai-export');
+  for (const mirror of aiExportDirs()) {
     if (!isDir(mirror)) continue;
     const files = fs.readdirSync(mirror)
       .filter(f => f.endsWith('.json') && f !== 'index.json')
@@ -87,4 +100,4 @@ function captureLogSources() {
 
 const OUTPUT_DIR = path.join(REPO_ROOT, 'tests', 'output');
 
-module.exports = { REPO_ROOT, DEV_ROOT, REPORT_CSV, SETTINGS_JSON, OUTPUT_DIR, exists, isDir, dataRoots, journalSources, captureLogSources };
+module.exports = { REPO_ROOT, DEV_ROOT, REPORT_CSV, SETTINGS_JSON, OUTPUT_DIR, exists, isDir, dataRoots, aiExportDirs, journalSources, captureLogSources };

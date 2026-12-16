@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const FJSwing = require('../app/swing.js');
 const FJSwingDelete = require('../app/swing-delete.js');
-const { loadFromSource, readRepoFile } = require('./helpers/extract');
+const { loadFromSource, readRepoFile, loadRenderer } = require('./helpers/extract');
 
 const plain = v => JSON.parse(JSON.stringify(v));
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
@@ -157,6 +157,8 @@ function uiEnv(journal, { confirm = true, mcpLot = null, details = null } = {}) 
     capturedImages: async () => [],
     swingPairPending: new Set(), swingPairDecisions: new Map(), swingImportWaiting: new Map(), swingImportChain: Promise.resolve()
   };
+  // Zápis jde skutečnou frontou zápisů deníku z index.html (writeJournalFresh).
+  globals.writeJournalFresh = loadRenderer(['writeJournalFresh'], { window: globals.window, activeJournalId: globals.activeJournalId, db: null }).writeJournalFresh;
   const api = loadFromSource(readRepoFile('app/swing-ui.js'),
     ['MCP_SETTINGS_KEY', 'mcpSettings', 'swingSymbolDetails', 'swingLotSizeFor', 'importSwingCtraderEvent', 'importSwingCtraderEventNow'], globals);
   return { api, store, calls };

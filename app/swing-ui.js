@@ -1468,19 +1468,42 @@ async function importSwingCtraderEventNow(journalId,e){
  }
  const changed=JSON.stringify(trade)!==before;
  if(!changed&&!data.__settingsChanged)return 'done';
+ // Původní podoba obchodu, jak byl přečten (u spárovaného ručního obchodu jeho podoba před párováním).
+ const origId=idx>=0?data.trades[idx]?.id:null;
+ const origJson=idx>=0?JSON.stringify(data.trades[idx]):null;
  if(changed){
   const imgs=await capturedImages(e);
   if(imgs.length)trade={...trade,images:[...new Set([...(trade.images||[]),...imgs])].slice(0,4)};
   trade.updatedAt=new Date().toISOString();
-  if(idx>=0)data.trades[idx]=trade;else data.trades.push(trade);
  }
  const settingsChanged=!!data.__settingsChanged;
  delete data.__settingsChanged;
- const w=await window.desktopAPI.writeJournal(journalId,data);
- if(!w?.ok)return 'error';
+ const readMain=data.settings.find(s=>s?.key==='main');
+ // Zápis ve frontě zápisů deníku nad čerstvými daty (writeJournalFresh): mezi
+ // čtením a zápisem se čekalo (MCP, obrázky, dialog) a deník mohl uložit někdo
+ // jiný. Když se mezitím změnil právě tenhle obchod, import se zopakuje.
+ let stale=false;
+ try{
+  await writeJournalFresh(journalId,fresh=>{
+   if(origId){
+    const fi=fresh.trades.findIndex(t=>t?.id===origId);
+    if(fi<0||JSON.stringify(fresh.trades[fi])!==origJson){stale=true;return false}
+    if(changed)fresh.trades[fi]=trade;
+   }else if(changed){
+    if(FJSwing.findTradeByPosition(fresh.trades,trade.positionId)){stale=true;return false}
+    fresh.trades.push(trade);
+   }
+   if(settingsChanged&&readMain){
+    const entry=fresh.settings.find(s=>s?.key==='main');
+    if(entry)entry.value={...entry.value,cfdInstruments:readMain.value.cfdInstruments};
+    else fresh.settings.push({key:'main',value:{cfdInstruments:readMain.value.cfdInstruments}});
+   }
+   return true;
+  });
+ }catch{return 'error'}
+ if(stale)return importSwingCtraderEventNow(journalId,e);
  if(settingsChanged&&journalId===activeJournalId&&typeof settings==='object'){
-  const main=data.settings.find(s=>s?.key==='main');
-  if(main?.value?.cfdInstruments)settings.cfdInstruments=main.value.cfdInstruments;
+  if(readMain?.value?.cfdInstruments)settings.cfdInstruments=readMain.value.cfdInstruments;
  }
  return 'done';
 }

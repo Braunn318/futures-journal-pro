@@ -186,7 +186,15 @@ const DIST_TEXT = ['currentDistanceUnit', 'levelDistOpts', 'distText'];
 // Číselníky: zapnutí skupin a vlastní číselníky (4.8.106).
 const TAX_GROUPS = ['taxJournalType', 'taxGroupOn', 'taxHideDisabled'];
 const CUSTOM_CSV = ['customCsvGroups', 'customCsvHeader', 'customCsvCells'];
+// Fronta zápisů deníku (oprava ztraceného importu, 2026-12-16).
+const JOURNAL_QUEUE = ['journalWriteChain', 'queueJournalWrite', 'normalizeJournalShape'];
+const JOURNAL_FRESH = [...JOURNAL_QUEUE, 'ensureActiveJournalData', 'writeJournalFresh'];
 const RENDERER_COMPANIONS = {
+  commitJournal: JOURNAL_QUEUE,
+  writeJournalFresh: JOURNAL_QUEUE,
+  appendOrMergeCapturedTrade: JOURNAL_FRESH,
+  attachAfterShots: JOURNAL_FRESH,
+  copyTaxonomyToJournal: JOURNAL_FRESH,
   postExitDraftFromForm: [...TARGET_FORM, ...DIST_INPUT],
   renderPostExitHints: [...TARGET_FORM, ...DIST_INPUT],
   openModal: [...TARGET_FORM, ...DIST_INPUT, ...TAX_GROUPS, 'renderCustomContextFields', 'applyTaxonomyGroupVisibility'],

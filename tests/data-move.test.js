@@ -16,7 +16,7 @@ const path = require('path');
 const { loadMain } = require('./helpers/extract');
 
 const NAMES = ['DATA_ENTRIES', 'DATA_ENTRIES_ESSENTIAL', 'writeSafetyBackupBeforeMove', 'dataEntryFiles', 'assertSameDataEntry',
-  'moveDataContents', 'readImagesDirFrom', 'dataLocationConfigPath', 'readDataLocationConfig', 'writeDataLocationConfig'];
+  'moveDataContents', 'readImagesDirFrom', 'dataLocationConfigPath', 'readDataLocationConfig', 'writeDataLocationPatch', 'writeDataLocationConfig'];
 
 function setup(overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fj-move-'));

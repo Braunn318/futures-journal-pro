@@ -131,9 +131,17 @@ function isInsideInstallDir(p) {
   return target === norm(inst) || target.startsWith(norm(inst) + path.sep);
 }
 const INSTALL_DIR_ERROR = 'Tahle složka je uvnitř složky programu. Instalátor ji při každé aktualizaci smaže i s daty – vyber složku mimo program (např. E:\\ nebo Dokumenty).';
-function writeDataLocationConfig(customDataDir) {
+// data-location.json nese i vlastní složku AI exportu (`aiExportDir`) – zápis
+// jednoho klíče nesmí smazat druhý. Bez obou klíčů se soubor odstraní.
+function writeDataLocationPatch(patch) {
+  const next = { ...readDataLocationConfig(), ...patch };
+  for (const key of Object.keys(next)) if (next[key] === null || next[key] === undefined) delete next[key];
+  if (!Object.keys(next).length) { fs.rmSync(dataLocationConfigPath(), { force: true }); return; }
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
-  fs.writeFileSync(dataLocationConfigPath(), JSON.stringify({ customDataDir }, null, 2), 'utf8');
+  fs.writeFileSync(dataLocationConfigPath(), JSON.stringify(next, null, 2), 'utf8');
+}
+function writeDataLocationConfig(customDataDir) {
+  writeDataLocationPatch({ customDataDir: customDataDir || null });
 }
 // ---------- Přesun složky dat (bezpečné pořadí, 4.8.93) ----------
 // Co ve složce dat patří deníku a stěhuje se s ní. ESSENTIAL jsou data, která
@@ -440,7 +448,8 @@ ipcMain.handle('data:resetLocationToDefault', async () => {
   try {
     const oldDir = resolveDataDir();
     const defaultDir = app.getPath('userData');
-    const dropPointer = () => fs.rmSync(dataLocationConfigPath(), { force: true });
+    // Ukazatel na složku dat pryč; vlastní složka AI exportu v souboru zůstává.
+    const dropPointer = () => writeDataLocationConfig(null);
     if (path.resolve(oldDir) !== path.resolve(defaultDir)) moveDataContents(oldDir, defaultDir, dropPointer);
     else dropPointer();
     return { ok: true, path: defaultDir };
@@ -1080,7 +1089,81 @@ function nameStoredImages() {
 // úplně všechna textová pole (komentář, denní plán, setup/scénář, psycho-
 // logický checklist…), jen bez obrázků – bezpečně malá i pro nástroje s
 // omezenou velikostí dat (např. jiný Claude projekt hodnotící obchody).
-const aiExportRoot = () => path.join(resolveDataDir(), 'ai-export');
+// Složka exportu: vlastní (`aiExportDir` v data-location.json – pevné místo
+// v userData, čte ho i Backtest Lab), jinak <složka dat>/ai-export.
+function customAiExportDir() {
+  const dir = readDataLocationConfig().aiExportDir;
+  return typeof dir === 'string' && path.isAbsolute(dir) ? dir : null;
+}
+const defaultAiExportRoot = () => path.join(resolveDataDir(), 'ai-export');
+const aiExportRoot = () => customAiExportDir() || defaultAiExportRoot();
+// Kam export nesmí: do složky programu (aktualizace ji smaže), do složky dat
+// samotné ani dovnitř dat deníku, konektoru, obrázků a pojistných záloh.
+function aiExportDirProblem(dir) {
+  if (!dir || !path.isAbsolute(dir)) return 'Vyber složku (celou cestu).';
+  if (isInsideInstallDir(dir)) return INSTALL_DIR_ERROR;
+  const norm = p => path.resolve(p).toLowerCase();
+  const inside = (p, base) => { const a = norm(p), b = norm(base); return a === b || a.startsWith(b + path.sep); };
+  let dataDir = null;
+  try { dataDir = resolveDataDir(); } catch { dataDir = configuredDataDir(); }
+  if (dataDir && norm(dir) === norm(dataDir)) return 'Složka dat deníku to být nemůže – vyber jinou (např. podsložku ai-export nebo složku mimo data).';
+  const forbidden = [
+    dataDir && path.join(dataDir, 'journal-data'),
+    dataDir && path.join(dataDir, 'trade-capture'),
+    (() => { try { return imagesRoot(); } catch { return null; } })(),
+    path.join(app.getPath('userData'), 'safety-backups')
+  ].filter(Boolean);
+  if (forbidden.some(base => inside(dir, base) || inside(base, dir))) return 'Tahle složka patří datům deníku (deníky, konektor, obrázky nebo pojistné zálohy) – vyber jinou.';
+  return null;
+}
+// Celý export znovu do aktuální složky: manifest, deníky, archiv LTA levelů
+// a svíčky (ty dvě jen se zapnutým exportem v Datech trhu).
+function regenerateAllAiExports(journals) {
+  const root = aiExportRoot();
+  fs.mkdirSync(root, { recursive: true });
+  let list = Array.isArray(journals) ? journals.filter(j => j?.id) : [];
+  // Bez seznamu od rendereru (čerstvá instalace, jen výchozí deník): deníky ze
+  // souborů v journal-data, ať export není prázdný.
+  if (!list.length) {
+    try { list = fs.readdirSync(dataRoot()).filter(n => n.endsWith('.json')).map(n => ({ id: n.slice(0, -5) })); } catch { list = []; }
+  }
+  fs.writeFileSync(path.join(root, 'index.json'), JSON.stringify(aiManifest(list), null, 2), 'utf8');
+  for (const j of list) writeAiExportMirror(j.id, readJournal(j.id));
+  if (marketOn('ltaExport')) { try { ltaStore().exportArchive(); } catch (error) { logError('AI export – LTA levely', error); } }
+  if (marketOn('marketBars')) { try { marketBarsStore().exportAll(); } catch (error) { logError('AI export – svíčky', error); } }
+  // Manifest znovu: teprve teď ví o archivu LTA a svíčkách v nové složce.
+  fs.writeFileSync(path.join(root, 'index.json'), JSON.stringify(aiManifest(list), null, 2), 'utf8');
+  return { count: list.length, path: root };
+}
+// Přepnutí složky: nové nastavení → vše vygenerovat. Když generování selže,
+// vrátí se předchozí nastavení. Stará složka se nemaže (jen dopočítaná kopie).
+function setAiExportDir(dir, journals) {
+  const before = readDataLocationConfig().aiExportDir || null;
+  const previousRoot = aiExportRoot();
+  let next = dir ? path.resolve(dir) : null;
+  // Výběr výchozí složky = žádné vlastní nastavení (pak se stěhuje s daty).
+  try { if (next && next.toLowerCase() === path.resolve(defaultAiExportRoot()).toLowerCase()) next = null; } catch {}
+  try {
+    writeDataLocationPatch({ aiExportDir: next });
+    const result = regenerateAllAiExports(journals);
+    const left = path.resolve(previousRoot) !== path.resolve(result.path) && fs.existsSync(previousRoot) ? previousRoot : null;
+    logInfo('AI export', `${previousRoot} → ${result.path}`);
+    return { ok: true, ...result, previousPath: left };
+  } catch (error) {
+    try { writeDataLocationPatch({ aiExportDir: before }); } catch {}
+    throw error;
+  }
+}
+function aiExportInfo() {
+  const custom = customAiExportDir();
+  let dir = null;
+  try { dir = aiExportRoot(); } catch { dir = custom; }
+  // Vlastní složka na odpojeném disku: nadřazená složka chybí → export se nedá zapsat.
+  const available = !!dir && (fs.existsSync(dir) || fs.existsSync(path.dirname(dir)));
+  let defaultPath = null;
+  try { defaultPath = defaultAiExportRoot(); } catch {}
+  return { path: dir, isDefault: !custom, available, defaultPath };
+}
 function aiExportPath(id) { return path.join(aiExportRoot(), `${safeJournalId(id)}.json`); }
 function stripImages(trade) {
   const { images, imagesAfter, legs, ...rest } = trade || {};
@@ -1176,23 +1259,36 @@ function aiManifest(list) {
   return { updatedAt: new Date().toISOString(), journals: list.map(aiManifestEntry), ...(lta ? { ltaLevels: lta } : {}), ...(market ? { market } : {}) };
 }
 ipcMain.handle('data:getAiExportInfo', async () => {
-  try { return { ok: true, path: aiExportRoot() }; }
+  try { return { ok: true, ...aiExportInfo() }; }
   catch (error) { return { ok: false, error: error.message }; }
+});
+// Vlastní složka AI exportu (Nastavení → Data a zálohy → Exporty).
+ipcMain.handle('data:chooseAiExportDir', async (_event, journals) => {
+  try {
+    const result = await dialog.showOpenDialog(mainWindow, { title: 'Vyber složku pro AI export', properties: ['openDirectory', 'createDirectory'] });
+    if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
+    const problem = aiExportDirProblem(result.filePaths[0]);
+    if (problem) return { ok: false, error: problem };
+    return { ...setAiExportDir(result.filePaths[0], journals), ...aiExportInfo() };
+  } catch (error) { logError('data:chooseAiExportDir', error); return { ok: false, error: error.message }; }
+});
+ipcMain.handle('data:resetAiExportDir', async (_event, journals) => {
+  try { return { ...setAiExportDir(null, journals), ...aiExportInfo() }; }
+  catch (error) { logError('data:resetAiExportDir', error); return { ok: false, error: error.message }; }
+});
+ipcMain.handle('data:openAiExportFolder', async () => {
+  try {
+    fs.mkdirSync(aiExportRoot(), { recursive: true });
+    const error = await shell.openPath(aiExportRoot());
+    return error ? { ok: false, error } : { ok: true };
+  } catch (error) { return { ok: false, error: error.message }; }
 });
 // Ruční přegenerování pro všechny deníky – užitečné hlavně hned po zapnutí
 // téhle funkce, ať se odlehčená kopie vytvoří i pro obchody uložené dřív.
+// Manifest jde první – export deníku z něj bere režim (gradeRetro).
 ipcMain.handle('data:regenerateAiExports', async (_event, journals) => {
   try {
-    fs.mkdirSync(aiExportRoot(), { recursive: true });
-    const list = Array.isArray(journals) ? journals : [];
-    // Manifest nejdřív – export deníku z něj bere režim (gradeRetro).
-    const manifest = aiManifest(list);
-    fs.writeFileSync(path.join(aiExportRoot(), 'index.json'), JSON.stringify(manifest, null, 2), 'utf8');
-    for (const j of list) {
-      if (!j?.id) continue;
-      writeAiExportMirror(j.id, readJournal(j.id));
-    }
-    return { ok: true, count: list.length, path: aiExportRoot() };
+    return { ok: true, ...regenerateAllAiExports(journals) };
   } catch (error) {
     logError('data:regenerateAiExports', error);
     return { ok: false, error: error.message };

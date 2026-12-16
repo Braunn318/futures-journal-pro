@@ -176,6 +176,7 @@
     { id: 'backupJournal', group: 'backup', name: 'Záloha aktivního deníku (JSON)', desc: 'Stáhnout a nahrát zálohu jednoho deníku.', old: 'Data a zálohy → Záloha a obnova', scope: 'journal', ids: ['exportJson', 'importJson'] },
     { id: 'dangerZone', group: 'backup', advanced: true, name: 'Smazat data deníku · Kompletní reset', desc: 'Nevratné akce.', old: 'Data a zálohy → Záloha a obnova', ids: ['clearAll', 'factoryReset'] },
     { id: 'aiExport', group: 'aiExport', name: 'Export pro Backtest Lab a AI', desc: 'Odlehčená kopie deníků pro Backtest Lab a Claude Cowork.', old: 'Data a zálohy → Export pro AI analýzu', ids: ['aiExportInfo', 'regenerateAiExports'] },
+    { id: 'aiExportDir', group: 'aiExport', name: 'Složka AI exportu', desc: 'Kam se ukládá odlehčená kopie deníků (výchozí ai-export ve složce dat); změnit, otevřít, vrátit.', old: 'nové (4.8.110)', ids: ['changeAiExportDir', 'openAiExportFolder', 'resetAiExportDir'] },
     { id: 'journalCsv', group: 'aiExport', scope: 'journal', name: 'Export Deníku do CSV', desc: 'Tabulka obchodů aktivního deníku pro Excel.', old: 'Deník → lišta → Export CSV', ids: ['exportCsv'] },
     { id: 'csvColumns', group: 'aiExport', name: 'Nové sloupce v CSV', desc: 'Signální svíčka, objem a zdroj hladin na konec CSV (vyžaduje Data z NinjaTraderu).', old: P + ' → Data trhu', ids: ['exportFeatures'] },
     { id: 'recalcCommission', group: 'tools', name: 'Přepočítat komisi u uložených obchodů', desc: 'Podle šablon instrumentů v aktivním deníku.', old: 'Šablony', ids: ['recalcCommissionBtn'] },

@@ -52,7 +52,7 @@ const IMPORT_NAMES = [
 async function importReported(settings = SETTINGS) {
   const data = { trades: [], settings: [{ key: 'main', value: settings }] };
   const window = { desktopAPI: { readJournal: async () => ({ ok: true, data }), writeJournal: async () => ({ ok: true }) } };
-  const r = loadRenderer(IMPORT_NAMES, { settings, Date, window });
+  const r = loadRenderer(IMPORT_NAMES, { settings, Date, window, activeJournalId: 'aktivni' });
   for (const event of await reportedEvents()) {
     await r.appendOrMergeCapturedTrade('j1', event, ['fjimg://vstup', `fjimg://vystup-${event.sourceExecutionId}`]);
   }

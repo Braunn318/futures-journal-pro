@@ -1513,6 +1513,12 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
           <summary><svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Exporty</h3></summary>
           <p class="sub">Vedle běžných dat udržuje appka automaticky ještě jednu "odlehčenou" kopii každého deníku – úplně stejná obchodní data (výsledek, body, komentář, denní plán, setup/scénář, psychologický checklist…), ale BEZ screenshotů. Ty totiž dělají soubor objemný; bez nich je i deník s velkým počtem obchodů v řádu stovek kB. Tahle kopie se aktualizuje sama při každém uložení obchodu.</p>
           <div id="aiExportInfo" class="sub" style="margin-top:10px;word-break:break-all">Zjišťuji umístění…</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+            <button class="btn" id="changeAiExportDir" type="button">📁 Změnit složku AI exportu…</button>
+            <button class="btn" id="openAiExportFolder" type="button">Otevřít ve Windows</button>
+            <button class="btn" id="resetAiExportDir" type="button" style="display:none">Vrátit do výchozí složky</button>
+          </div>
+          <div class="sub" style="margin-top:6px">Výchozí je podsložka <b>ai-export</b> ve složce dat (stěhuje se s daty). Vlastní složka může být kdekoli – po změně se do ní celý export hned vytvoří znovu; stará složka zůstane, jak je, a jde smazat ručně.</div>
           <button class="btn primary" id="regenerateAiExports" style="margin-top:10px">🔄 Aktualizovat teď (pro všechny deníky)</button>
           <div class="sub" style="margin-top:8px">Nasměruj Claude Cowork (nebo jiný nástroj) přímo na tuhle složku, ať vidí aktuální obchody napříč deníky bez nutnosti cokoliv ručně exportovat. Soubor "index.json" v této složce říká, který soubor patří kterému deníku podle názvu.</div>
           <div id="exportFeatures" style="margin-top:12px"></div>
@@ -2052,14 +2058,57 @@ async function ensureActiveJournalData(){
 //
 // Kopírovat celý deník je levné právě proto, že screenshoty v něm jsou jen
 // jako odkazy na soubory – deník má řádově stovky kB, ne stovky MB.
-async function commitJournal(apply){
- const current=await ensureActiveJournalData();
- const next=structuredClone(current);
- const outcome=apply(next);
- const result=await window.desktopAPI.writeJournal(activeJournalId,next);
- if(!result?.ok)throw new Error(result?.error||'Data deníku nelze uložit.');
- db={data:next,close(){}};
- return outcome;
+//
+// Všechny zápisy deníku z rendereru jdou JEDNOU frontou (`queueJournalWrite`):
+// dřív import z konektoru zapisoval mimo ni a mezitím `put` (svíčky dne po
+// zavření obchodu) uložil starou kopii z paměti – nový obchod zmizel
+// (2026-12-16). Uvnitř fronty se nikdy nečeká na nic jiného než čtení / zápis,
+// jinak by se fronta zablokovala (dialog, MCP, nový zápis z `apply`).
+let journalWriteChain=Promise.resolve();
+function queueJournalWrite(fn){
+ const run=journalWriteChain.then(fn);
+ journalWriteChain=run.catch(()=>{});
+ return run;
+}
+function normalizeJournalShape(data){
+ const d=data||{trades:[],settings:[]};
+ if(!Array.isArray(d.trades))d.trades=[];
+ if(!Array.isArray(d.settings))d.settings=[];
+ if(!d.dayNotes||typeof d.dayNotes!=='object')d.dayNotes={};
+ return d;
+}
+// Zápis libovolného deníku nad daty čerstvě z disku (pro aktivní deník nad
+// pamětí – ta je díky frontě vždy shodná s diskem). `mutate` je synchronní;
+// vrátí-li `false`, nic se nezapisuje. Po zápisu aktivního deníku se hned
+// obnoví paměť, ať další `commitJournal` nepíše starou kopii.
+function writeJournalFresh(journalId,mutate){
+ return queueJournalWrite(async()=>{
+  const active=journalId===activeJournalId;
+  let data;
+  if(active)data=structuredClone(await ensureActiveJournalData());
+  else{
+   const r=await window.desktopAPI.readJournal(journalId);
+   if(!r?.ok)throw new Error(r?.error||'Deník nelze načíst.');
+   data=normalizeJournalShape(r.data);
+  }
+  const outcome=mutate(data);
+  if(outcome===false)return false;
+  const w=await window.desktopAPI.writeJournal(journalId,data);
+  if(!w?.ok)throw new Error(w?.error||'Deník nelze uložit.');
+  if(active&&journalId===activeJournalId)db={data,close(){}};
+  return outcome===undefined?true:outcome;
+ });
+}
+function commitJournal(apply){
+ return queueJournalWrite(async()=>{
+  const current=await ensureActiveJournalData();
+  const next=structuredClone(current);
+  const outcome=apply(next);
+  const result=await window.desktopAPI.writeJournal(activeJournalId,next);
+  if(!result?.ok)throw new Error(result?.error||'Data deníku nelze uložit.');
+  db={data:next,close(){}};
+  return outcome;
+ });
 }
 async function getAll(name){
  const data=await ensureActiveJournalData();
@@ -4307,16 +4356,12 @@ function wireTaxonomyEditor(){
 // protože `persistSettings` umí jen aktivní kartu. Ostatní nastavení cílové
 // karty zůstávají beze změny – přepisuje se výhradně klíč `taxonomy`.
 async function copyTaxonomyToJournal(targetId){
- const result=await window.desktopAPI.readJournal(targetId);
- if(!result?.ok)throw new Error(result?.error||'Cílovou kartu deníku nelze načíst.');
- const data=result.data||{trades:[],settings:[]};
- data.settings=Array.isArray(data.settings)?data.settings:[];
- const entry=data.settings.find(s=>s?.key==='main');
  const clean=FJTaxonomy.sanitizeConfig(settings.taxonomy);
- if(entry){entry.value={...(entry.value||{}),taxonomy:clean}}
- else data.settings.push({key:'main',value:{taxonomy:clean}});
- const written=await window.desktopAPI.writeJournal(targetId,data);
- if(!written?.ok)throw new Error(written?.error||'Cílovou kartu deníku nelze uložit.');
+ await writeJournalFresh(targetId,data=>{
+  const entry=data.settings.find(s=>s?.key==='main');
+  if(entry){entry.value={...(entry.value||{}),taxonomy:clean}}
+  else data.settings.push({key:'main',value:{taxonomy:clean}});
+ });
 }
 $('userGroupAddBtn').onclick=()=>void createUserGroup();
 $('userGroupNew').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void createUserGroup()}};
@@ -7689,23 +7734,27 @@ $('confirmMoveTrade').onclick=async()=>{
  const targetJournalId=$('moveTradeTargetJournal').value;
  const err=$('moveTradeError');
  try{
-  const sourceResult=await window.desktopAPI.readJournal(pendingMoveTrade.sourceJournalId);
-  const targetResult=await window.desktopAPI.readJournal(targetJournalId);
+  // Oba zápisy ve frontě zápisů a nad čerstvými daty (viz writeJournalFresh).
+  const sourceId=pendingMoveTrade.sourceJournalId,tradeId=pendingMoveTrade.id;
+  const sourceResult=await window.desktopAPI.readJournal(sourceId);
   if(!sourceResult?.ok)throw new Error(sourceResult?.error||'Zdrojový deník nelze načíst.');
-  if(!targetResult?.ok)throw new Error(targetResult?.error||'Cílový deník nelze načíst.');
-  const sourceData=sourceResult.data||{trades:[],settings:[]};
-  const targetData=targetResult.data||{trades:[],settings:[]};
-  sourceData.trades=Array.isArray(sourceData.trades)?sourceData.trades:[];
-  targetData.trades=Array.isArray(targetData.trades)?targetData.trades:[];
-  const index=sourceData.trades.findIndex(t=>t.id===pendingMoveTrade.id);
-  if(index<0)throw new Error('Obchod už ve zdrojovém deníku není.');
-  const [trade]=sourceData.trades.splice(index,1);
-  if(targetData.trades.some(t=>t.id===trade.id))trade.id=crypto.randomUUID();
-  targetData.trades.push(trade);
-  const writeTarget=await window.desktopAPI.writeJournal(targetJournalId,targetData);
-  if(!writeTarget?.ok)throw new Error(writeTarget?.error||'Obchod nelze uložit do cílového deníku.');
-  const writeSource=await window.desktopAPI.writeJournal(pendingMoveTrade.sourceJournalId,sourceData);
-  if(!writeSource?.ok){targetData.trades=targetData.trades.filter(t=>t.id!==trade.id);await window.desktopAPI.writeJournal(targetJournalId,targetData);throw new Error(writeSource?.error||'Obchod nelze odstranit ze zdrojového deníku.');}
+  const original=(Array.isArray(sourceResult.data?.trades)?sourceResult.data.trades:[]).find(t=>t.id===tradeId);
+  if(!original)throw new Error('Obchod už ve zdrojovém deníku není.');
+  const trade=structuredClone(original);
+  await writeJournalFresh(targetJournalId,data=>{
+   if(data.trades.some(t=>t.id===trade.id))trade.id=crypto.randomUUID();
+   data.trades.push(trade);
+  });
+  try{
+   await writeJournalFresh(sourceId,data=>{
+    const before=data.trades.length;
+    data.trades=data.trades.filter(t=>t.id!==tradeId);
+    if(data.trades.length===before)throw new Error('Obchod už ve zdrojovém deníku není.');
+   });
+  }catch(error){
+   await writeJournalFresh(targetJournalId,data=>{data.trades=data.trades.filter(t=>t.id!==trade.id)}).catch(()=>{});
+   throw new Error('Obchod nelze odstranit ze zdrojového deníku: '+(error?.message||error));
+  }
   const targetName=journalProfiles.find(j=>j.id===targetJournalId)?.name||'cílového deníku';
   const movedFrom=pendingMoveTrade.sourceJournalId;
   closeMoveTradeModal();
@@ -9518,8 +9567,28 @@ if($('dataMissingRetry'))$('dataMissingRetry').onclick=async()=>{
 async function refreshAiExportInfo(){
  if(!window.desktopAPI?.getAiExportInfo){if($('aiExportInfo'))$('aiExportInfo').textContent='Dostupné jen v desktopové aplikaci.';return}
  const r=await window.desktopAPI.getAiExportInfo();
- if($('aiExportInfo'))$('aiExportInfo').textContent=r?.ok?`Složka pro AI export: ${r.path}`:'Umístění se nepodařilo zjistit.';
+ if($('aiExportInfo'))$('aiExportInfo').textContent=!r?.ok?'Umístění se nepodařilo zjistit.'
+  :`Složka pro AI export: ${r.path||'?'} (${r.isDefault?'výchozí':'vlastní'})`+(r.available===false?' – složka teď není dostupná (odpojený disk?), export se nezapisuje.':'');
+ if($('resetAiExportDir'))$('resetAiExportDir').style.display=r?.ok&&!r.isDefault?'':'none';
 }
+async function afterAiExportDirChange(r){
+ if(r?.canceled)return;
+ if(!r?.ok){showToast('Složku AI exportu nelze změnit: '+(r?.error||'neznámá chyba'));return}
+ await refreshAiExportInfo();
+ showToast(`AI export je teď v ${r.path} (${r.count} deník(y/ů)).`+(r.previousPath?` Stará složka ${r.previousPath} zůstala – jde smazat ručně.`:''));
+}
+if($('changeAiExportDir'))$('changeAiExportDir').onclick=async()=>{
+ if(!window.desktopAPI?.chooseAiExportDir){showToast('Tato funkce je dostupná v desktopové aplikaci.');return}
+ await afterAiExportDirChange(await window.desktopAPI.chooseAiExportDir(journalProfiles));
+};
+if($('resetAiExportDir'))$('resetAiExportDir').onclick=async()=>{
+ if(!window.desktopAPI?.resetAiExportDir)return;
+ await afterAiExportDirChange(await window.desktopAPI.resetAiExportDir(journalProfiles));
+};
+if($('openAiExportFolder'))$('openAiExportFolder').onclick=async()=>{
+ const r=await window.desktopAPI?.openAiExportFolder?.();
+ if(r&&!r.ok)showToast('Složku nelze otevřít: '+(r.error||''));
+};
 if($('regenerateAiExports'))$('regenerateAiExports').onclick=async()=>{
  if(!window.desktopAPI?.regenerateAiExports){showToast('Tato funkce je dostupná v desktopové aplikaci.');return}
  const r=await window.desktopAPI.regenerateAiExports(journalProfiles);
@@ -9914,26 +9983,33 @@ async function appendOrMergeCapturedTrade(journalId,event,images=[]){
  // NEODVOZUJÍ, viz deriveCourse v applyPostExitFields.
  applyPostExitFields(trade,jSettings,{deriveCourse:false});
  const autoMerge=jSettingsEntry?.value?.autoMergeLegs!==false;
- if(autoMerge&&trade.positionId){
-  const idx=data.trades.findIndex(t=>t.positionId&&t.positionId===trade.positionId);
-  if(idx>=0){
-   // Sloučení čistí kontextová pole podle číselníku – podle číselníku CÍLOVÉHO
-   // deníku, jinak by vlastní / LTA volby jiného deníku tiše zmizely.
-   const prevTaxonomy=FJTaxonomy.getConfig();
-   let combined;
-   try{FJTaxonomy.applyConfig(targetTaxonomy);combined=combineTradeObjects([data.trades[idx],trade],jSettings)}
-   finally{FJTaxonomy.applyConfig(prevTaxonomy)}
-   combined.id=data.trades[idx].id;
-   data.trades[idx]=combined;
-   const w=await window.desktopAPI.writeJournal(journalId,data);
-   if(!w?.ok)throw new Error(w?.error||'Deník nelze uložit.');
-   return true;
+ const ltaTaxonomy=jSettingsEntry&&ltaConfig?ltaConfig:null;
+ // Zápis až teď, ve frontě zápisů a nad čerstvými daty: mezitím (LTA, data
+ // trhu) mohl deník uložit někdo jiný – jeho změna se nepřepíše a tahle se
+ // neztratí. Duplicita se kontroluje znovu.
+ return writeJournalFresh(journalId,fresh=>{
+  if(fresh.trades.some(t=>tradeHasSourceEventId(t,event.id)))return false;
+  if(ltaTaxonomy){
+   const entry=fresh.settings.find(s=>s?.key==='main');
+   if(entry)entry.value={...entry.value,taxonomy:ltaTaxonomy};
   }
- }
- data.trades.push(trade);
- const w=await window.desktopAPI.writeJournal(journalId,data);
- if(!w?.ok)throw new Error(w?.error||'Deník nelze uložit.');
- return true;
+  if(autoMerge&&trade.positionId){
+   const idx=fresh.trades.findIndex(t=>t.positionId&&t.positionId===trade.positionId);
+   if(idx>=0){
+    // Sloučení čistí kontextová pole podle číselníku – podle číselníku CÍLOVÉHO
+    // deníku, jinak by vlastní / LTA volby jiného deníku tiše zmizely.
+    const prevTaxonomy=FJTaxonomy.getConfig();
+    let combined;
+    try{FJTaxonomy.applyConfig(targetTaxonomy);combined=combineTradeObjects([fresh.trades[idx],trade],jSettings)}
+    finally{FJTaxonomy.applyConfig(prevTaxonomy)}
+    combined.id=fresh.trades[idx].id;
+    fresh.trades[idx]=combined;
+    return true;
+   }
+  }
+  fresh.trades.push(trade);
+  return true;
+ });
 }
 // Snímky „Po obchodu“ (událost trade_after_screenshot) se doplní do už uloženého
 // obchodu podle positionId. Když obchod v deníku ještě není (automatický import
@@ -9957,9 +10033,13 @@ async function attachAfterShots(events,mappings){
   const t=trades[idx];
   const images=await capturedImages(e,{date:t.date,entryTime:t.entryTime,instrument:t.instrument||'',side:t.side||''});
   if(images.length){
-   t.imagesAfter=[...new Set([...(t.imagesAfter||[]),...images])].slice(0,max);
-   const w=await window.desktopAPI.writeJournal(journalId,data);
-   if(!w?.ok)throw new Error(w?.error||'Deník nelze uložit.');
+   // Zápis ve frontě nad čerstvými daty (obchod se dohledá znovu podle positionId).
+   await writeJournalFresh(journalId,fresh=>{
+    const ft=fresh.trades.find(x=>x.positionId&&x.positionId===e.positionId);
+    if(!ft)return false;
+    ft.imagesAfter=[...new Set([...(ft.imagesAfter||[]),...images])].slice(0,max);
+    return true;
+   });
   }
   done.push(e.id);
  }
