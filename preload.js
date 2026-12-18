@@ -90,6 +90,11 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   // Pohyb po výstupu: dohnat požadavky ztracené restartem; konektor NT8 se ozval
   marketCatchUpPostExit: journalIds => ipcRenderer.invoke('market:catchUpPostExit', journalIds),
   onMarketConnector: cb => ipcRenderer.on('market:connector', (_event, data) => cb(data)),
+  // Historie trhu (samostatný modul Dat trhu)
+  marketHistoryStatus: () => ipcRenderer.invoke('market:historyStatus'),
+  marketHistoryStart: () => ipcRenderer.invoke('market:historyStart'),
+  marketHistoryPause: paused => ipcRenderer.invoke('market:historyPause', paused),
+  onMarketHistory: cb => ipcRenderer.on('market:history', (_event, data) => cb(data)),
   marketCancel: () => ipcRenderer.invoke('market:cancel'),
   marketOpenFolder: () => ipcRenderer.invoke('market:openFolder'),
   onMarketProgress: cb => ipcRenderer.on('market:progress', (_event, data) => cb(data)),

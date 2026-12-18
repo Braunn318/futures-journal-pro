@@ -1197,6 +1197,20 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
             <div class="sub" style="margin-top:4px">Řádky hladin ze snímku (N, typy): Nastavení → Hladiny a data trhu → Hladiny ze snímku trhu.</div>
           </div>
           <div id="marketPostExitPanel" class="field" style="margin:10px 0 0 22px"><label>Pohyb ceny po výstupu <span class="sub">— okno v minutách od výstupu (konektor NT8 verze 11)</span></label><input type="number" id="marketPostExitMinutes" min="1" max="240" step="1" style="max-width:120px"></div>
+          <div id="marketHistoryPanel" class="field full" style="margin:10px 0 0 22px;display:none"><label>Historie trhu <span class="sub">— celé dny s deltou a VPOC každé svíčky pro Backtest Lab (konektor NT8 verze 12, živé připojení, ne Playback)</span></label>
+            <div class="sub" id="marketHistoryRoots" style="margin-top:4px"></div>
+            <div class="formgrid" style="margin-top:6px">
+              <div class="field"><label>Další kořeny <span class="sub">— oddělené čárkou</span></label><input type="text" id="marketHistoryMore" placeholder="např. NQ, MNQ"></div>
+              <div class="field"><label>Rozsah</label><select id="marketHistoryMode"><option value="last">Posledních N obchodních dní</option><option value="range">Od – do</option></select></div>
+              <div class="field" data-history-mode="last"><label>Počet obchodních dní</label><input type="number" id="marketHistoryLast" min="1" max="1500" step="1"></div>
+              <div class="field" data-history-mode="range"><label>Od</label><input type="date" id="marketHistoryFrom"></div>
+              <div class="field" data-history-mode="range"><label>Do <span class="sub">— prázdné = včera</span></label><input type="date" id="marketHistoryTo"></div>
+              <div class="field"><label>Pauza mezi dny <span class="sub">— sekundy, ať se graf v NT8 nezasekává</span></label><input type="number" id="marketHistoryPause" min="0" max="60" step="0.5"></div>
+            </div>
+            <div class="mapping-row" style="margin-top:6px"><button type="button" class="btn" id="marketHistoryStart">Stáhnout</button><button type="button" class="btn" id="marketHistoryToggle" style="display:none">Pozastavit</button></div>
+            <div class="sub" id="marketHistoryInfo" style="margin-top:4px"></div>
+            <div class="sub" id="marketHistoryDays" style="margin-top:4px"></div>
+          </div>
           <p class="sub" id="marketInfo" style="margin-top:8px"></p>
           <p class="sub">Platí pro celou aplikaci (všechny deníky) a uloží se hned. Archiv LTA levelů se nemaže, ani když jsou Data trhu vypnutá.</p>
         </details>
@@ -8154,7 +8168,8 @@ function settingsDefaults(){
    snapshotLevelsN:{controls:{marketLevelsN:String(M.levelsN)}},
    snapshotLevelTypes:{changed:()=>Object.keys(mk()?.levelTypes||{}).length>0,reset:()=>saveMarketSettings({levelTypes:Object.fromEntries(FJSnapshot.LEVEL_TYPES.map(t=>[t.key,true]))})}
   },
-  marketData:{marketVa:{controls:{marketVaPct:String(M.valueAreaPct)}},marketLiveRoots:{controls:{marketLiveRoots:''}},marketPostExit:{controls:{marketPostExitMinutes:String(M.postExitMinutes)}}},
+  marketData:{marketVa:{controls:{marketVaPct:String(M.valueAreaPct)}},marketLiveRoots:{controls:{marketLiveRoots:''}},marketPostExit:{controls:{marketPostExitMinutes:String(M.postExitMinutes)}},
+   marketHistory:{controls:{marketHistoryMore:'',marketHistoryMode:M.history.mode,marketHistoryLast:String(M.history.lastDays),marketHistoryPause:String(M.history.pauseSec)}}},
   account:{accountBasics:{controls:{startingBalance:'100000',usdCzkRate:'23'},save:'saveSettings'}},
   risk:{risk:{controls:{riskMaxDailyDrawdown:'',riskDailyLossTolBelow:'',riskDailyLossTolAbove:'',riskMaxTotalDrawdown:'',riskMaxSlPerDay:'',riskMaxConsecutiveSl:'',riskMaxTradesPerDay:'',riskMaxProfitTradesPerDay:'',riskProfitTargetPerDay:''},save:'saveRiskSettings'}},
   breakEven:{breakEven:{controls:{breakEvenEnabled:'ne',breakEvenThreshold:'0',autoMergeLegs:'ano'},save:'saveBreakEvenSettings'}},
@@ -8386,7 +8401,7 @@ async function renderLtaSettings(){
 // lta-levels/settings.json, snímek v market-data/settings.json.
 // Kde se který přepínač Dat trhu (FJMarket.FEATURES) kreslí – každý právě
 // jednou. snapshotLevels má vlastní přepínač (#levelsSnapshotOn).
-const MARKET_FEATURE_HOME={ltaExport:'ltaFeatures',ltaWarnings:'ltaFeatures',marketBars:'marketFeatures',snapshot:'marketFeatures',postExit:'marketFeatures',
+const MARKET_FEATURE_HOME={ltaExport:'ltaFeatures',ltaWarnings:'ltaFeatures',marketBars:'marketFeatures',snapshot:'marketFeatures',postExit:'marketFeatures',history:'marketFeatures',
  signalBar:'mapFeatures',snapshotLevels:'levelsSnapshotOn',autoTest:'snapshotFeatures',csvColumns:'exportFeatures'};
 function renderLevelsViewSettings(){
  if(!$('levelsViewMap'))return;
@@ -8458,6 +8473,7 @@ async function renderMarketSettings(){
  $('marketInfo').innerHTML=info;
  await renderMarketBarsPanel(s);
  await renderMarketSnapshotPanel(s);
+ await renderMarketHistoryPanel(s);
 }
 // Snímek trhu (J3): value area, N a typy řádků ze snímku, verze konektoru.
 async function renderMarketSnapshotPanel(s){
@@ -8541,6 +8557,89 @@ async function renderMarketBarsPanel(s){
   renderMarketProgress(snap);
   // Počet uložených dní se obnoví nejvýš jednou za 2 s.
   if(!pending&&$('marketDataCard')?.open)pending=setTimeout(()=>{pending=null;renderMarketBarsPanel(marketSettingsCache).catch(()=>{})},2000);
+ });
+})();
+// Historie trhu (samostatný modul, docs/ZADANI_HISTORIE_TRHU.md): rozsah,
+// stahování a stav po dnech. Vypnutý modul = z panelu není vidět nic.
+const MARKET_HISTORY_ROOTS=['ES','MES'];
+const MARKET_HISTORY_ERROR={...MARKET_ERROR_TEXT,no_ticks:'NT8 pro den nemá ticky',session_not_finished:'seance ještě běží',playback:'NT8 je v Playbacku – čeká se na živé připojení',not_connected:'NT8 nemá připojení k datům – čeká se'};
+function marketHistoryDayState(d){
+ if(d.state==='inflight')return{mark:'⏳',key:'run',text:'stahuje se'};
+ if(d.done){
+  const off=d.volumeRatio!=null&&Math.abs(d.volumeRatio-1)>0.01;
+  return{mark:off?'⚠️':'✓',key:off?'warn':'done',text:off?`staženo, ale objem ticků je ${(d.volumeRatio*100).toFixed(1)} % objemu svíček`:'hotovo'};
+ }
+ if(d.state==='failed')return{mark:'✕',key:'failed',text:MARKET_HISTORY_ERROR[d.error]||d.error||'chyba'};
+ if(d.measured)return{mark:'◐',key:'partial',text:`delta jen u ${d.measured} z ${d.bars} svíček (NT8 zatím nemá všechny ticky – zkus později znovu)`};
+ return{mark:'·',key:'missing',text:d.bars?'svíčky bez delty a VPOC':'chybí'};
+}
+function marketHistoryInfoText(st){
+ const p=st.progress||{},parts=[];
+ const left=(p.pending||0)+(p.inflight||0);
+ if(p.total)parts.push(`Fronta: hotovo ${p.done||0}${p.partial?` · částečně ${p.partial}`:''}${p.failed?` · chyba ${p.failed}`:''}${p.noSession?` · bez seance ${p.noSession}`:''} · zbývá ${left}`);
+ if(left&&p.paused)parts.push('pozastaveno');
+ else if(left&&p.waiting)parts.push(MARKET_HISTORY_ERROR[p.waiting]||p.waiting);
+ else if(p.current)parts.push(`stahuje se ${p.current.root} ${p.current.day}`);
+ const fresh=st.poll?.at&&Date.now()-st.poll.at<180000;
+ if(left&&!p.paused){
+  if(!fresh)parts.push('konektor se zatím neozval (ptá se jednou za minutu)');
+  else if(st.poll.version<st.requiredConnector)parts.push(`⚠️ v NT8 běží konektor v${st.poll.version||'?'} – Historie trhu potřebuje v${st.requiredConnector} (Integrace → NinjaTrader → přeinstalovat a v NinjaScript Editoru F5)`);
+ }
+ return parts.join(' · ');
+}
+function renderMarketHistoryProgress(st){
+ const p=st?.progress||{},left=(p.pending||0)+(p.inflight||0);
+ if($('marketHistoryInfo'))$('marketHistoryInfo').textContent=st?marketHistoryInfoText(st):'';
+ const b=$('marketHistoryToggle');
+ if(b){b.style.display=left?'':'none';b.textContent=p.paused?'Pokračovat':'Pozastavit';b.dataset.paused=p.paused?'1':''}
+}
+async function renderMarketHistoryPanel(s){
+ const panel=$('marketHistoryPanel');if(!panel)return;
+ const on=FJMarket.isOn(s,'history')&&!!window.desktopAPI?.marketHistoryStatus;
+ panel.style.display=on?'':'none';
+ if(!on)return;
+ const h=s.history;
+ $('marketHistoryRoots').innerHTML=MARKET_HISTORY_ROOTS.map(r=>`<label class="settings-check" style="display:inline-flex;margin-right:14px"><input type="checkbox" class="market-history-root" data-root="${esc(r)}"${h.roots.includes(r)?' checked':''}> ${esc(r)}</label>`).join('');
+ $('marketHistoryRoots').querySelectorAll('.market-history-root').forEach(b=>b.onchange=saveMarketHistoryRoots);
+ const set=(id,v)=>{if(document.activeElement!==$(id))$(id).value=v};
+ set('marketHistoryMore',h.roots.filter(r=>!MARKET_HISTORY_ROOTS.includes(r)).join(', '));
+ set('marketHistoryMode',h.mode);set('marketHistoryLast',h.lastDays);set('marketHistoryFrom',h.from);set('marketHistoryTo',h.to);set('marketHistoryPause',h.pauseSec);
+ panel.querySelectorAll('[data-history-mode]').forEach(x=>x.style.display=x.dataset.historyMode===h.mode?'':'none');
+ await renderMarketHistoryDays();
+}
+async function renderMarketHistoryDays(){
+ const st=await window.desktopAPI.marketHistoryStatus().catch(()=>null);
+ if(!st?.ok){$('marketHistoryInfo').textContent='Stav historie nejde načíst.';return}
+ renderMarketHistoryProgress(st);
+ const open=new Set([...$('marketHistoryDays').querySelectorAll('details[open]')].map(x=>x.dataset.root));
+ $('marketHistoryDays').innerHTML=(st.roots||[]).map(r=>{
+  const rows=r.days.map(d=>({d,s:marketHistoryDayState(d)}));
+  const n=k=>rows.filter(x=>x.s.key===k).length;
+  const ready=n('done')+n('warn'),err=n('failed');
+  const list=rows.map(({d,s})=>`<span title="${esc(d.day+': '+s.text)}" style="display:inline-block;min-width:104px">${s.mark} ${esc(d.day)}</span>`).join('');
+  return `<details data-root="${esc(r.root)}"${open.has(r.root)?' open':''}><summary><b>${esc(r.root)}</b>: ${r.days.length} obchodních dní · hotovo ${ready}${n('warn')?` (z toho ${n('warn')}× nesedí objem)`:''} · chybí ${r.days.length-ready-err}${err?` · chyba ${err}`:''}</summary><div style="margin-top:4px">${list}</div></details>`;
+ }).join('')||'Vyber aspoň jeden kořen.';
+}
+function saveMarketHistoryRoots(){
+ const roots=[...document.querySelectorAll('#marketHistoryRoots .market-history-root')].filter(b=>b.checked).map(b=>b.dataset.root);
+ return saveMarketSettings({history:{roots:[...roots,...String($('marketHistoryMore').value||'').split(/[\s,;]+/).filter(Boolean)]}});
+}
+(()=>{
+ $('marketHistoryMore')?.addEventListener('change',saveMarketHistoryRoots);
+ for(const [id,key] of [['marketHistoryMode','mode'],['marketHistoryLast','lastDays'],['marketHistoryFrom','from'],['marketHistoryTo','to'],['marketHistoryPause','pauseSec']])
+  $(id)?.addEventListener('change',()=>saveMarketSettings({history:{[key]:$(id).value}}));
+ $('marketHistoryStart')?.addEventListener('click',async()=>{
+  const r=await window.desktopAPI.marketHistoryStart();
+  if(!r?.ok){showToast('Historii nejde stáhnout: '+(r?.error||''));return}
+  showToast(r.count?`Ve frontě ${r.count} ${r.count===1?'den':r.count<5?'dny':'dní'}. Konektor NT8 je stáhne postupně, požadavky z obchodů mají přednost.`:'Všechny dny v rozsahu už jsou stažené.');
+  await renderMarketHistoryDays();
+ });
+ $('marketHistoryToggle')?.addEventListener('click',async()=>{await window.desktopAPI.marketHistoryPause(!$('marketHistoryToggle').dataset.paused);await renderMarketHistoryDays()});
+ let pending=null;
+ window.desktopAPI?.onMarketHistory?.(st=>{
+  renderMarketHistoryProgress(st);
+  // Přehled dnů se překreslí nejvýš jednou za 2 s a jen v otevřené skupině.
+  if(!pending&&$('marketDataCard')?.open)pending=setTimeout(()=>{pending=null;renderMarketHistoryDays().catch(()=>{})},2000);
  });
 })();
 async function saveMarketSettings(patch){

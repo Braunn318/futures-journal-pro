@@ -5,8 +5,12 @@
 // a odpovídá zprávou market_bars. Tady jsou jen čisté funkce: kontrola zprávy,
 // pravidlo přepisu, fronta požadavků a plán zpětného doplnění.
 //
-// Svíčky se ukládají bez dopočtů (žádný VPOC, žádné pásmo). Čas svíčky `t` =
-// její konec (jako v NT8), ISO UTC. V Playbacku vrací NinjaTrader jen
+// Svíčky se ukládají bez dopočtů. Den z Historie trhu (konektor v12, soubor
+// verze 2) nese navíc deltu a VPOC svíček a 30min svíčky s profilem – to jsou
+// měření z ticků stejně jako profil dne, ne dopočty. Svíčka, kterou ticky
+// nepokrývají celou, má delta i vpoc null. HVN, value area 30min svíček ani nic
+// hodnoticího se neukládá (počítá Backtest Lab). Čas svíčky `t` = její konec
+// (jako v NT8), ISO UTC. V Playbacku vrací NinjaTrader jen
 // přehrávaný den, i když se žádá jiný (docs/SNAPSHOT_DISCOVERY.md) – proto se
 // každá svíčka kontroluje proti seanci, kterou konektor hledal.
 
@@ -16,7 +20,8 @@
   if (root) root.FJMarketBars = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
 
-  const FILE_VERSION = 1;
+  const FILE_VERSION = 1;          // svíčky + profil dne
+  const FILE_VERSION_MEASURED = 2; // + delta / VPOC svíček a bars30m
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   // Den je úplný, když poslední svíčka končí nejvýš 5 minut před koncem seance.
   const COMPLETE_SLACK_MS = 5 * 60000;
@@ -27,7 +32,42 @@
     return String(instrument || '').trim().toUpperCase().split(/\s+/)[0] || '';
   }
 
+  // Cena leží na ticku (bez známého ticku se nekontroluje).
+  function onTick(price, tick) {
+    if (!(tick > 0)) return true;
+    const k = price / tick;
+    return Math.abs(k - Math.round(k)) < 1e-6;
+  }
+  const isPrice = (p, tick) => Number.isFinite(p) && p > 0 && onTick(p, tick);
+
+  // Delta a VPOC svíčky, nebo null (nezměřeno / neplatné – nikdy odhad).
+  function measuredOf(delta, vpoc, v, tick) {
+    const d = delta === null || delta === undefined ? NaN : num(delta);
+    const list = Array.isArray(vpoc) ? vpoc.map(num) : [];
+    if (!Number.isFinite(d) || Math.abs(d) > v || !list.length || !list.every(p => isPrice(p, tick))) return null;
+    return { delta: d, vpoc: [...new Set(list)].sort((a, b) => a - b) };
+  }
+
+  // 30min svíčky z ticků: [t, o, h, l, c, v, delta, [vpoc], [[cena, objem]]].
+  // Řádek s cenou mimo tick, záporným objemem nebo bez profilu se zahodí celý.
+  function normalizeBars30(list, begin, end, tick) {
+    const byTime = new Map();
+    for (const b of Array.isArray(list) ? list : []) {
+      if (!Array.isArray(b)) continue;
+      const t = Date.parse(b[0]);
+      const [o, h, l, c, v] = [b[1], b[2], b[3], b[4], b[5]].map(num);
+      if (!Number.isFinite(t) || t <= begin || t > end || ![o, h, l, c].every(p => isPrice(p, tick)) || !(v >= 0)) continue;
+      const m = measuredOf(b[6], b[7], v, tick);
+      const profile = Array.isArray(b[8]) ? b[8].map(r => [num(Array.isArray(r) ? r[0] : NaN), num(Array.isArray(r) ? r[1] : NaN)]) : [];
+      if (!m || !profile.length || !profile.every(([p, x]) => isPrice(p, tick) && Number.isFinite(x) && x >= 0)) continue;
+      byTime.set(t, { t: new Date(t).toISOString(), o, h, l, c, v, ...m, profile: profile.sort((x, y) => x[0] - y[0]) });
+    }
+    return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
+  }
+
   // Zpráva market_bars → { ok, data, dropped } nebo { ok:false, error }.
+  // Rozšířený tvar (Historie trhu) = bars30m v payloadu → soubor verze 2;
+  // bez něj je výsledek stejný jako dřív.
   function normalizeBarsPayload(p, receivedAt) {
     if (!p || typeof p !== 'object') return { ok: false, error: 'invalid' };
     if (p.error) return { ok: false, error: String(p.error).slice(0, 200) };
@@ -37,16 +77,18 @@
     const end = Date.parse(p.sessionEnd);
     if (!root || !DAY_RE.test(day) || !Number.isFinite(begin) || !Number.isFinite(end) || end <= begin) return { ok: false, error: 'invalid' };
     const list = Array.isArray(p.bars) ? p.bars : [];
+    const extended = Array.isArray(p.bars30m);
+    const tick = extended && num(p.tickSize) > 0 ? num(p.tickSize) : 0;
     const byTime = new Map();
     let dropped = 0;
     for (const b of list) {
-      const raw = Array.isArray(b) ? { t: b[0], o: b[1], h: b[2], l: b[3], c: b[4], v: b[5] } : (b || {});
+      const raw = Array.isArray(b) ? { t: b[0], o: b[1], h: b[2], l: b[3], c: b[4], v: b[5], delta: b[6], vpoc: b[7] } : (b || {});
       const t = Date.parse(raw.t);
       const o = num(raw.o), h = num(raw.h), l = num(raw.l), c = num(raw.c), v = num(raw.v);
       const valid = Number.isFinite(t) && [o, h, l, c].every(x => Number.isFinite(x) && x > 0) && Number.isFinite(v) && v >= 0;
       // Svíčka končící přesně začátkem seance patří předchozí seanci.
-      if (!valid || t <= begin || t > end) { dropped++; continue; }
-      byTime.set(t, { t: new Date(t).toISOString(), o, h, l, c, v });
+      if (!valid || t <= begin || t > end || (extended && ![o, h, l, c].every(x => onTick(x, tick)))) { dropped++; continue; }
+      byTime.set(t, { t: new Date(t).toISOString(), o, h, l, c, v, ...(extended ? measuredOf(raw.delta, raw.vpoc, v, tick) || { delta: null, vpoc: null } : {}) });
     }
     if (!byTime.size) return { ok: false, error: list.length ? 'out_of_range' : 'empty' };
     const bars = [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
@@ -55,15 +97,19 @@
     // předchozího dne ve snímku trhu (J3). Starší konektor ho neposílá.
     const profile = Array.isArray(p.profile)
       ? p.profile.map(r => [num(Array.isArray(r) ? r[0] : NaN), num(Array.isArray(r) ? r[1] : NaN)])
-        .filter(([pr, v]) => Number.isFinite(pr) && pr > 0 && Number.isFinite(v) && v >= 0)
+        .filter(([pr, v]) => isPrice(pr, tick) && Number.isFinite(v) && v >= 0)
         .sort((a, b) => a[0] - b[0])
       : null;
+    // Bez jediné změřené svíčky (ticky pro den nejsou) jde o obyčejný soubor svíček.
+    const measured = extended && bars.some(b => b.delta !== null);
+    if (extended && !measured) for (const b of bars) { delete b.delta; delete b.vpoc; }
     return {
       ok: true,
       dropped,
+      ...(extended ? { extended: true, ticksError: p.ticksError ? String(p.ticksError).slice(0, 200) : null } : {}),
       data: {
         ...(profile && profile.length ? { profile } : {}),
-        v: FILE_VERSION,
+        v: measured ? FILE_VERSION_MEASURED : FILE_VERSION,
         root,
         instrumentFull: String(p.instrumentFull || ''),
         day,
@@ -73,16 +119,32 @@
         sessionEnd: new Date(end).toISOString(),
         receivedAt: receivedAt || new Date().toISOString(),
         source: 'ninjatrader',
+        ...(measured ? {
+          ...(tick ? { tickSize: tick } : {}),
+          ticksComplete: p.ticksComplete === true,
+          ticksUntil: Number.isFinite(Date.parse(p.ticksUntil)) ? new Date(Date.parse(p.ticksUntil)).toISOString() : null,
+          ...(Array.isArray(p.ticksGap) && p.ticksGap.length === 2 && p.ticksGap.every(x => Number.isFinite(Date.parse(x))) ? { ticksGap: p.ticksGap.map(x => new Date(Date.parse(x)).toISOString()) } : {}),
+          bars30m: normalizeBars30(p.bars30m, begin, end, tick)
+        } : {}),
         bars
       }
     };
   }
 
+  // Počet svíček s deltou a VPOC z ticků (0 = soubor bez nich).
+  function measuredCount(data) {
+    return Array.isArray(data?.bars) ? data.bars.reduce((n, b) => n + (b && b.delta !== null && b.delta !== undefined && Array.isArray(b.vpoc) ? 1 : 0), 0) : 0;
+  }
+
   // Přepis jen tehdy, když přibyly svíčky (delší soubor se nikdy nenahradí
   // kratším), nebo když stejně dlouhý soubor nově nese objem na cenách.
+  // Soubor s deltou a VPOC nahradí soubor bez nich i při stejném počtu svíček;
+  // soubor bez nich nikdy nenahradí soubor, který je má.
   function shouldReplace(current, next) {
     if (!next || !Array.isArray(next.bars)) return false;
     const have = Array.isArray(current?.bars) ? current.bars.length : 0;
+    const haveMeasured = measuredCount(current), nextMeasured = measuredCount(next);
+    if (haveMeasured || nextMeasured) return next.bars.length >= have && nextMeasured > haveMeasured;
     if (next.bars.length !== have) return next.bars.length > have;
     return !Array.isArray(current?.profile) && Array.isArray(next.profile) && next.profile.length > 0;
   }
@@ -92,6 +154,20 @@
     const last = Date.parse(data.bars[data.bars.length - 1].t);
     const end = Date.parse(data.sessionEnd);
     return Number.isFinite(last) && Number.isFinite(end) && last >= end - COMPLETE_SLACK_MS;
+  }
+
+  // Co o dni potřebuje vědět Historie trhu a manifest (bez svíček samotných).
+  function dayInfo(data) {
+    const measured = measuredCount(data);
+    const barVolume = (data?.bars || []).reduce((s, b) => s + (Number(b?.v) || 0), 0);
+    const tickVolume = (data?.profile || []).reduce((s, r) => s + (Number(r?.[1]) || 0), 0);
+    return {
+      complete: isComplete(data), bars: data?.bars?.length || 0, measured,
+      ticksComplete: data?.ticksComplete === true,
+      history: data?.history === true,
+      // Objem ticků proti objemu minutových svíček (1 = sedí); bez profilu null.
+      volumeRatio: barVolume > 0 && tickVolume > 0 ? tickVolume / barVolume : null
+    };
   }
 
   // Fronta požadavků pro konektor. Požadavek = kořen + den (+ kontrakt a čas
@@ -233,9 +309,9 @@
   // Konektor v5 čte jen prvních pět sloupců (a dostává jen svíčky).
   function requestsText(list) {
     const clean = v => String(v || '').replace(/[\t\r\n]/g, ' ');
-    // 8. sloupec (konektor v11): minuty okna pohybu po výstupu.
-    return (list || []).map(r => [r.id, r.root, r.instrumentFull, r.day, r.time, r.type || 'bars', r.executionId, ...(r.type === 'postexit' ? [r.minutes || ''] : [])].map(clean).join('\t') + '\n').join('');
+    // 8. sloupec: minuty okna pohybu po výstupu (v11), u historie pauza po dni v s (v12).
+    return (list || []).map(r => [r.id, r.root, r.instrumentFull, r.day, r.time, r.type || 'bars', r.executionId, ...(r.type === 'postexit' ? [r.minutes || ''] : r.type === 'history' ? [r.pauseSec ?? ''] : [])].map(clean).join('\t') + '\n').join('');
   }
 
-  return { FILE_VERSION, rootOf, normalizeBarsPayload, shouldReplace, isComplete, createMarketQueue, timeForDay, planBackfill, requestsText };
+  return { FILE_VERSION, FILE_VERSION_MEASURED, measuredCount, dayInfo, rootOf, normalizeBarsPayload, shouldReplace, isComplete, createMarketQueue, timeForDay, planBackfill, requestsText };
 }));

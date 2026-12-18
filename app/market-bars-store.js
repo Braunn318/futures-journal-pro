@@ -49,21 +49,23 @@ function createMarketBarsStore({ userDataDir, fs = require('fs'), exportDir = ()
     return true;
   }
 
-  // Zpráva market_bars z konektoru → soubor dne.
-  function save(payload) {
+  // Zpráva market_bars z konektoru → soubor dne. `history` = den stáhla Historie
+  // trhu a bez ní by soubor nebyl (příznak v souboru; den s obchodem ho nedostane).
+  function save(payload, { history = false } = {}) {
     const norm = FJMarketBars.normalizeBarsPayload(payload, new Date(now()).toISOString());
     if (!norm.ok) return { ok: false, error: norm.error };
     const data = norm.data;
     const file = fileOf(data.root, data.day);
     if (!file) return { ok: false, error: 'invalid' };
     const current = read(data.root, data.day);
+    if (history && (!current || current.history === true)) data.history = true;
     if (!FJMarketBars.shouldReplace(current, data)) {
-      return { ok: true, written: false, reason: 'not_longer', bars: current?.bars?.length || 0, root: data.root, day: data.day };
+      return { ok: true, written: false, reason: 'not_longer', bars: current?.bars?.length || 0, root: data.root, day: data.day, ...(history ? { info: FJMarketBars.dayInfo(current), ticksError: norm.ticksError || null } : {}) };
     }
     const text = JSON.stringify(data);
     writeAtomic(file, text);
     mirror(data.root, data.day, text);
-    return { ok: true, written: true, bars: data.bars.length, dropped: norm.dropped, root: data.root, day: data.day };
+    return { ok: true, written: true, bars: data.bars.length, dropped: norm.dropped, root: data.root, day: data.day, ...(history ? { info: FJMarketBars.dayInfo(data), ticksError: norm.ticksError || null } : {}) };
   }
 
   function roots() {
@@ -74,12 +76,53 @@ function createMarketBarsStore({ userDataDir, fs = require('fs'), exportDir = ()
     try { return fs.readdirSync(path.join(root, r)).filter(n => DAY_FILE_RE.test(n)).sort(); } catch { return []; }
   }
 
+  // Údaje o uloženém dni (FJMarketBars.dayInfo). Soubor se čte znovu, jen když
+  // se změnil – stovky dnů historie by se jinak parsovaly při každém dotazu.
+  const infoCache = new Map();
+  function infoOf(r, day) {
+    const file = path.join(root, r, day + '.json');
+    let st;
+    try { st = fs.statSync(file); } catch { infoCache.delete(file); return null; }
+    const hit = infoCache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.info;
+    const info = FJMarketBars.dayInfo(read(r, day));
+    infoCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, info });
+    return info;
+  }
+
+  // { 'ROOT|den': dayInfo } – pro Historii trhu (jen zadané kořeny).
+  function infoIndex(onlyRoots = null) {
+    const out = {};
+    for (const r of roots()) {
+      if (onlyRoots && !onlyRoots.includes(r)) continue;
+      for (const name of daysOf(r)) { const day = name.slice(0, 10); out[r + '|' + day] = infoOf(r, day); }
+    }
+    return out;
+  }
+
+  // Den, který stáhla jen Historie trhu (k žádnému obchodu nepatří)?
+  function isHistoryDay(r, day) { return infoOf(r, day)?.history === true; }
+
+  // Pro manifest AI exportu: dny s deltou a první / poslední den za kořen.
+  function measuredSummary() {
+    const byRoot = {};
+    let measuredDays = 0;
+    for (const r of roots()) {
+      const days = daysOf(r).map(n => n.slice(0, 10));
+      if (!days.length) continue;
+      const measured = days.filter(d => infoOf(r, d)?.measured > 0);
+      measuredDays += measured.length;
+      byRoot[r] = { days: days.length, first: days[0], last: days[days.length - 1], measuredDays: measured.length, measuredFirst: measured[0] || null, measuredLast: measured[measured.length - 1] || null };
+    }
+    return { measuredDays, byRoot };
+  }
+
   // { 'ROOT|den': úplný? } – pro plán zpětného doplnění.
   function storedIndex() {
     const out = {};
     for (const r of roots()) for (const name of daysOf(r)) {
       const day = name.slice(0, 10);
-      out[r + '|' + day] = FJMarketBars.isComplete(read(r, day));
+      out[r + '|' + day] = infoOf(r, day)?.complete === true;
     }
     return out;
   }
@@ -108,7 +151,7 @@ function createMarketBarsStore({ userDataDir, fs = require('fs'), exportDir = ()
     return { written, same };
   }
 
-  return { save, read, storedIndex, status, exportAll, root };
+  return { save, read, storedIndex, infoIndex, isHistoryDay, measuredSummary, status, exportAll, root };
 }
 
 module.exports = { createMarketBarsStore };

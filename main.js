@@ -3550,7 +3550,8 @@ ipcMain.handle('capture:ninjaConnectorStatus', async () => {
     const settings = readCaptureSettings();
     const marketRequired = marketOn('snapshot') ? snapshotConnectorRequired(marketStore().getSettings()) : marketOn('marketBars') ? MARKET_CONNECTOR_VERSION : NT_CONNECTOR_BASE_VERSION;
     const orderRequired = settings.ntOrderPrices !== false ? Math.max(marketRequired, ORDER_PLAN_CONNECTOR_VERSION) : marketRequired;
-    const requiredVersion = marketOn('postExit') ? Math.max(orderRequired, typeof POSTEXIT_CONNECTOR_VERSION === 'number' ? POSTEXIT_CONNECTOR_VERSION : 11) : orderRequired;
+    const postExitRequired = marketOn('postExit') ? Math.max(orderRequired, typeof POSTEXIT_CONNECTOR_VERSION === 'number' ? POSTEXIT_CONNECTOR_VERSION : 11) : orderRequired;
+    const requiredVersion = marketOn('history') ? Math.max(postExitRequired, require('./app/market-history.js').HISTORY_CONNECTOR_VERSION) : postExitRequired;
     const status = await ninjaConnectorStatus({ documentsDir: app.getPath('documents'), currentVersion, requiredVersion, fsApi: fs, apiKey: settings._readFailed ? undefined : settings.apiKey });
     // Pamatuje si, že konektor kdy nainstalovaný byl – upozornění po
     // aktualizaci NT8 pak platí i tehdy, když ho aktualizace odstranila.
@@ -3901,8 +3902,12 @@ function marketWatchList() {
   if (manual.length) { manual.forEach(r => add(r)); return [...out.values()]; }
   try { for (const p of Object.values(readCaptureState().positions || {})) if (p) add(p.instrument, p.instrumentFull); } catch { /* bez pozic */ }
   const since = localDateOf(new Date(Date.now() - 30 * 86400000).toISOString());
-  // storedIndex: { 'KOŘEN|den': úplný? }
-  try { for (const k of Object.keys(marketBarsStore().storedIndex() || {})) { const [r, d] = k.split('|'); if (String(d) >= since) add(r); } } catch { /* bez svíček */ }
+  // storedIndex: { 'KOŘEN|den': úplný? }. Dny stažené Historií trhu nejsou
+  // obchody – živé ticky kvůli nim neběží.
+  try {
+    const store = marketBarsStore();
+    for (const k of Object.keys(store.storedIndex() || {})) { const [r, d] = k.split('|'); if (String(d) >= since && !store.isHistoryDay?.(r, d)) add(r); }
+  } catch { /* bez svíček */ }
   try {
     const dir = path.join(app.getPath('userData'), 'market-snapshots');
     for (const r of fs.readdirSync(dir)) { try { if (fs.readdirSync(path.join(dir, r)).some(n => n.slice(0, 10) >= since)) add(r); } catch { /* jiný soubor */ } }
@@ -3972,8 +3977,88 @@ function marketTakeForConnector(version) {
   const postExits = marketOn('postExit') && Number(version) >= (typeof POSTEXIT_CONNECTOR_VERSION === 'number' ? POSTEXIT_CONNECTOR_VERSION : 11);
   if (!bars && !snapshots && !postExits) return [];
   if (bars && !postExits && marketOn('postExit')) marketPostExitFallback();
-  return marketQueue().take(1, it => (it.type === 'snapshot' ? snapshots : it.type === 'postexit' ? postExits : bars));
+  const list = marketQueue().take(1, it => (it.type === 'snapshot' ? snapshots : it.type === 'postexit' ? postExits : bars));
+  // Historie trhu až když nic z obchodů nečeká (samostatná fronta, nižší priorita).
+  if (!list.length && marketOn('history')) return marketHistoryTake(version);
+  return list;
 }
+// ---- Historie trhu (docs/ZADANI_HISTORIE_TRHU.md) ----
+// Samostatný modul Dat trhu, výchozí vypnutý. Čistá logika app/market-history.js,
+// stav fronty <userData>/market-history/state.json, dny se ukládají do stejných
+// souborů jako svíčky dne (market-bars-store). Odpověď konektoru v12 je
+// market_bars s id z téhle fronty. Deník ani obchody se tu nemění.
+let marketHistoryInstance = null;
+function marketHistory() {
+  if (!marketHistoryInstance) {
+    const H = require('./app/market-history.js');
+    const { createHistoryStateStore } = require('./app/market-history-store.js');
+    const store = createHistoryStateStore({ userDataDir: app.getPath('userData') });
+    const queue = H.createHistoryQueue({ state: store.read(), timeForDay: FJMarketBarsMain().timeForDay });
+    marketHistoryInstance = { H, queue, save: () => { try { store.write(queue.toJSON()); } catch (error) { logError('Historie trhu – stav', error); } } };
+  }
+  return marketHistoryInstance;
+}
+function marketHistoryTake(version) {
+  const { H, queue } = marketHistory();
+  if (Number(version) < H.HISTORY_CONNECTOR_VERSION) return [];
+  const req = queue.take();
+  if (!req) return [];
+  notifyMarketHistory();
+  return [{ ...req, pauseSec: marketSettingsNow().history?.pauseSec ?? 2 }];
+}
+function marketHistorySnapshot() {
+  const { H, queue } = marketHistory();
+  return { progress: queue.progress(), poll: { ...marketPoll }, requiredConnector: H.HISTORY_CONNECTOR_VERSION };
+}
+function notifyMarketHistory() {
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:history', marketHistorySnapshot()); } catch { /* okno se zavírá */ }
+}
+// Rozsah z nastavení → dny a co z nich ještě chybí.
+function marketHistoryPlan() {
+  const { H, queue } = marketHistory();
+  const h = marketSettingsNow().history;
+  const roots = h?.roots || [];
+  const stored = marketBarsStore().infoIndex(roots);
+  return { ...H.planHistory({ ...h, today: localDateOf(new Date().toISOString()), stored, noSession: queue.noSession() }), stored };
+}
+ipcMain.handle('market:historyStatus', async () => {
+  try {
+    const { H, queue } = marketHistory();
+    const { days, stored } = marketHistoryPlan();
+    const state = Object.fromEntries(queue.list().map(it => [H.keyOf(it.root, it.day), it]));
+    const roots = Object.entries(days).map(([root, list]) => ({
+      root,
+      days: list.map(day => {
+        const k = H.keyOf(root, day), info = stored[k], it = state[k];
+        return {
+          day, done: H.isDone(info), measured: info?.measured || 0, bars: info?.bars || 0, volumeRatio: info?.measured ? info.volumeRatio : null,
+          state: it && !(it.state === 'done' && !H.isDone(info)) ? it.state : null, error: it?.error || null
+        };
+      })
+    }));
+    return { ok: true, ...marketHistorySnapshot(), roots };
+  } catch (error) { logError('market:historyStatus', error); return { ok: false, error: error.message }; }
+});
+ipcMain.handle('market:historyStart', async () => {
+  try {
+    if (!marketOn('history')) return { ok: false, error: 'Historie trhu je vypnutá.' };
+    const { queue, save } = marketHistory();
+    const { plan } = marketHistoryPlan();
+    queue.start(plan);
+    save();
+    notifyMarketHistory();
+    return { ok: true, count: plan.length };
+  } catch (error) { logError('market:historyStart', error); return { ok: false, error: error.message }; }
+});
+ipcMain.handle('market:historyPause', async (_event, paused) => {
+  try {
+    const { queue, save } = marketHistory();
+    if (paused) queue.pause(); else queue.resume();
+    save();
+    notifyMarketHistory();
+    return { ok: true };
+  } catch (error) { logError('market:historyPause', error); return { ok: false, error: error.message }; }
+});
 // ---- Pohyb ceny po výstupu (Data trhu → postExit, konektor v11) ----
 // Po úplném uzavření pozice se zařadí požadavek `postexit`, který konektor
 // dostane až po skončení okna (notBefore). Odpověď market_postexit (high / low
@@ -4120,16 +4205,23 @@ function notifyMarketProgress() {
 }
 function handleMarketBars(payload) {
   const requestId = String(payload?.requestId || '');
+  // Id požadavků z Historie trhu začíná „h“, z fronty obchodů „m“.
+  const fromHistory = /^h/.test(requestId);
   let result;
   if (!marketOn('marketBars')) result = { ok: false, error: 'off' };
   else {
-    try { result = marketBarsStore().save(payload); }
+    try { result = fromHistory ? marketBarsStore().save(payload, { history: true }) : marketBarsStore().save(payload); }
     catch (error) { logError('Data trhu – svíčky', error); result = { ok: false, error: error.message }; }
   }
-  if (requestId) marketQueue().done(requestId, result.ok, result.error);
+  if (fromHistory) {
+    marketHistory().queue.done(requestId, result);
+    marketHistory().save();
+    notifyMarketHistory();
+  } else if (requestId) marketQueue().done(requestId, result.ok, result.error);
   if (result.written) {
     scheduleManifestExtras();
-    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:saved', { root: result.root, day: result.day }); } catch { /* okno se zavírá */ }
+    // Historie trhu obchody nedoplňuje – renderer se kvůli ní nespouští.
+    if (!fromHistory) { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:saved', { root: result.root, day: result.day }); } catch { /* okno se zavírá */ } }
   }
   if (!result.ok && result.error !== 'off') logInfo('Data trhu', `svíčky ${payload?.root || ''} ${payload?.day || ''} nepřišly: ${result.error}`);
   notifyMarketProgress();
@@ -4160,7 +4252,10 @@ function scheduleManifestExtras() {
 // Položka manifestu ai-export pro svíčky (jen se zapnutým ukládáním svíček).
 function marketManifestInfo() {
   if (!marketOn('marketBars')) return null;
-  try { const st = marketBarsStore().status(); return { dir: 'market', days: st.days, roots: st.roots }; } catch { return null; }
+  try { const st = marketBarsStore().status(); 
+    // Rozšířený tvar jen se zapnutou Historií trhu – jinak manifest jako dřív.
+    const extra = marketOn('history') ? { fileVersion: FJMarketBarsMain().FILE_VERSION_MEASURED, ...marketBarsStore().measuredSummary() } : {};
+    return { dir: 'market', days: st.days, roots: st.roots, ...extra }; } catch { return null; }
 }
 ipcMain.handle('market:status', async () => {
   try {

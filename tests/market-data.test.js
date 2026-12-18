@@ -57,7 +57,7 @@ test('nastavení: výchozí vypnuto, hlavní vypínač zapne doporučenou sadu 1
   assert.equal(on.enabled, true);
   assert.deepEqual(FJMarket.FEATURES.filter(f => on.features[f.key]).map(f => f.key), FJMarket.FEATURES.filter(f => f.recommended).map(f => f.key));
   assert.equal(on.features.csvColumns, false, 'přepínač 8 (CSV) není v doporučené sadě');
-  assert.equal(FJMarket.FEATURES.length, 9);
+  assert.equal(FJMarket.FEATURES.length, 10);
   // Ruční vypnutí jedné funkce vydrží vypnutí a znovuzapnutí hlavního vypínače.
   const custom = FJMarket.setFeature(on, 'ltaWarnings', false);
   const again = FJMarket.setEnabled(FJMarket.setEnabled(custom, false), true);

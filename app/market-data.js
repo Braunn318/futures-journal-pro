@@ -27,6 +27,7 @@
     { key: 'snapshotLevels', label: 'Doplňování řádků hladin ze snímku', desc: 'Netestované VPOC 30m, VPOC / VAH / VAL dne a včerejška, high / low seance a včerejška do Hladin v blízkosti – N nejbližších nad a pod vstupem. Ruční řádky se nikdy nepřepíšou.', recommended: true, ready: true, requires: ['snapshot'] },
     { key: 'autoTest', label: 'Test / netest doplněný ze svíček', desc: 'U řádků bez ručního test / netest doplní ze svíček dne, jestli se cena hladiny v seanci před vstupem dotkla (test) nebo ne (netest). Jde ručně přepsat.', recommended: true, ready: true, requires: ['snapshot'] },
     { key: 'postExit', label: 'Pohyb ceny po výstupu z ticků', desc: 'N minut po uzavření pozice konektor NT8 (verze 11) spočte z ticků, kam až cena došla ve směru zisku a proti a co přišlo dřív. Doplní „Ticky po výstupu“, „Protipohyb přišel dřív?“ a „Sledováno po výstupu“ – jen prázdná pole, ručně přepsatelné. Bez ticků odhad z minutových svíček (označený).', recommended: true, ready: true, requires: ['marketBars'] },
+    { key: 'history', label: 'Historie trhu – stažení celých dnů pro Backtest Lab', desc: 'Samostatný modul: konektor NT8 (verze 12) stáhne zvolené dny s deltou a VPOC každé minutové svíčky a profilem 30min svíček. Stahuje se jen po stisku Stáhnout; požadavky z obchodů mají vždy přednost.', recommended: false, ready: true, requires: ['marketBars'] },
     { key: 'csvColumns', label: 'Nové sloupce v CSV', desc: 'Na konec CSV (Deník i Reporty) přidá „Signální svíčka vůči VPOC“, „Objem signální svíčky ×“ a „Hladina n: zdroj“. Ostatní sloupce se nemění.', recommended: false, ready: true }
   ]);
   const BY_KEY = Object.freeze(Object.fromEntries(FEATURES.map(f => [f.key, f])));
@@ -39,6 +40,9 @@
     postExitMinutes: 30, // okno pohybu ceny po výstupu (minuty)
     valueAreaPct: 70,    // value area (VAH / VAL) v % objemu
     levelTypes: Object.freeze({}), // vypnuté typy řádků ze snímku { DAY_VAH: false }
+    // Historie trhu: kořeny, rozsah ('last' = posledních N obchodních dní, 'range' = od–do)
+    // a pauza konektoru mezi dny v sekundách.
+    history: Object.freeze({ roots: Object.freeze(['ES']), mode: 'last', lastDays: 120, from: '', to: '', pauseSec: 2 }),
     liveTickRoots: Object.freeze([]) // instrumenty pro živé ticky konektoru; prázdné = automaticky (co se obchoduje)
   });
   const cleanRoots = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/))
@@ -52,6 +56,20 @@
     return (mod?.LEVEL_TYPES || []).map(t => t.key);
   }
   const clampInt = (v, min, max, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+
+  const cleanDay = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+  function cleanHistory(raw) {
+    const h = raw && typeof raw === 'object' ? raw : {};
+    const d = DEFAULT_SETTINGS.history;
+    const pause = h.pauseSec === '' || h.pauseSec === null || h.pauseSec === undefined ? NaN : Number(h.pauseSec);
+    return {
+      roots: h.roots === undefined ? [...d.roots] : cleanRoots(h.roots),
+      mode: h.mode === 'range' ? 'range' : 'last',
+      lastDays: clampInt(h.lastDays, 1, 1500, d.lastDays),
+      from: cleanDay(h.from), to: cleanDay(h.to),
+      pauseSec: Number.isFinite(pause) ? Math.min(60, Math.max(0, pause)) : d.pauseSec
+    };
+  }
 
   function cleanMarketSettings(raw) {
     const s = raw && typeof raw === 'object' ? raw : {};
@@ -67,6 +85,7 @@
       valueAreaPct: clampInt(s.valueAreaPct, 50, 95, DEFAULT_SETTINGS.valueAreaPct),
       // Ukládají se jen vypnuté typy – nový typ je tak zapnutý.
       levelTypes: Object.fromEntries(Object.entries(types).filter(([k, v]) => known.has(k) && v === false)),
+      history: cleanHistory(s.history),
       liveTickRoots: cleanRoots(s.liveTickRoots)
     };
   }
@@ -98,6 +117,7 @@
     }
     if (p.levelsN !== undefined) s = cleanMarketSettings({ ...s, levelsN: p.levelsN });
     if (p.valueAreaPct !== undefined) s = cleanMarketSettings({ ...s, valueAreaPct: p.valueAreaPct });
+    if (p.history && typeof p.history === 'object') s = cleanMarketSettings({ ...s, history: { ...s.history, ...p.history } });
     if (p.liveTickRoots !== undefined) s = cleanMarketSettings({ ...s, liveTickRoots: p.liveTickRoots });
     if (p.levelTypes && typeof p.levelTypes === 'object') {
       const merged = { ...s.levelTypes };
