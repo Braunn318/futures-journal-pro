@@ -3775,12 +3775,15 @@ ipcMain.handle('market:setSettings', async (_event, patch) => {
   try {
     const before = marketOn('ltaExport');
     const barsBefore = marketOn('marketBars');
+    const historyBefore = marketOn('history');
     const settings = marketStore().setSettings(patch);
     // Zapnutí exportu: hned zkopírovat celý archiv (přepis jen změněných dnů).
     let exported = null;
     if (!before && marketOn('ltaExport')) exported = ltaStore().exportArchive();
     // Zapnutí svíček: dorovnat kopii v ai-export. Vypnutí: rozdané požadavky
     // se přestanou vydávat (fronta zůstane, nic se nemaže).
+    // Vypnutí Historie trhu = pozastavit: po novém zapnutí se samo nic nestahuje.
+    if (historyBefore && !marketOn('history')) { marketHistory().queue.pause(); marketHistory().save(); }
     if (!barsBefore && marketOn('marketBars')) { try { marketBarsStore().exportAll(); } catch (error) { logError('Data trhu – export svíček', error); } }
     return { ok: true, settings, exported };
   } catch (error) { logError('market:setSettings', error); return { ok: false, error: error.message }; }
@@ -4004,7 +4007,7 @@ function marketHistoryTake(version) {
   const req = queue.take();
   if (!req) return [];
   notifyMarketHistory();
-  return [{ ...req, pauseSec: marketSettingsNow().history?.pauseSec ?? 2 }];
+  return [{ ...req, instrumentFull: marketBarsStore().contractOf(req.root, req.day), pauseSec: marketSettingsNow().history?.pauseSec ?? 2 }];
 }
 function marketHistorySnapshot() {
   const { H, queue } = marketHistory();
@@ -4208,7 +4211,7 @@ function handleMarketBars(payload) {
   // Id požadavků z Historie trhu začíná „h“, z fronty obchodů „m“.
   const fromHistory = /^h/.test(requestId);
   let result;
-  if (!marketOn('marketBars')) result = { ok: false, error: 'off' };
+  if (!marketOn('marketBars') || (fromHistory && !marketOn('history'))) result = { ok: false, error: 'off' };
   else {
     try { result = fromHistory ? marketBarsStore().save(payload, { history: true }) : marketBarsStore().save(payload); }
     catch (error) { logError('Data trhu – svíčky', error); result = { ok: false, error: error.message }; }
@@ -4220,8 +4223,9 @@ function handleMarketBars(payload) {
   } else if (requestId) marketQueue().done(requestId, result.ok, result.error);
   if (result.written) {
     scheduleManifestExtras();
-    // Historie trhu obchody nedoplňuje – renderer se kvůli ní nespouští.
-    if (!fromHistory) { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:saved', { root: result.root, day: result.day }); } catch { /* okno se zavírá */ } }
+    // I den z historie: kdyby k němu byl obchod, zpětné doplnění by ho už
+    // nevyžádalo (soubor existuje) a obchod by zůstal bez svíček.
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:saved', { root: result.root, day: result.day }); } catch { /* okno se zavírá */ }
   }
   if (!result.ok && result.error !== 'off') logInfo('Data trhu', `svíčky ${payload?.root || ''} ${payload?.day || ''} nepřišly: ${result.error}`);
   notifyMarketProgress();

@@ -149,6 +149,40 @@
     return !Array.isArray(current?.profile) && Array.isArray(next.profile) && next.profile.length > 0;
   }
 
+  // Dva soubory TÉHOŽ dne a kontraktu, z nichž aspoň jeden má měření z ticků:
+  // nic se neztratí. Svíčky z delšího, delta a VPOC z kteréhokoli (jen u svíčky
+  // se stejným objemem), 30min svíčky z obou, profil dne ten s větším objemem.
+  // Vrací nový obsah, nebo null, když `next` nic nepřidal.
+  function mergeDay(current, next) {
+    const base = next.bars.length >= current.bars.length ? next : current;
+    const other = base === next ? current : next;
+    const has = b => b && b.delta !== null && b.delta !== undefined && Array.isArray(b.vpoc);
+    const byTime = new Map(other.bars.map(b => [b.t, b]));
+    const bars = base.bars.map(b => {
+      const m = has(b) ? b : byTime.get(b.t);
+      const ok = has(m) && m.v === b.v;
+      return { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, delta: ok ? m.delta : null, vpoc: ok ? m.vpoc : null };
+    });
+    const halves = new Map();
+    for (const f of [current, next]) for (const b of f.bars30m || []) halves.set(b.t, b);
+    const volume = p => (Array.isArray(p) ? p : []).reduce((s, r) => s + (Number(r[1]) || 0), 0);
+    const profile = volume(next.profile) >= volume(current.profile) ? next.profile : current.profile;
+    const src = measuredCount(next) >= measuredCount(current) ? next : current; // odkud jsou údaje o ticích
+    const complete = bars.length === src.bars.length && src.ticksComplete === true;
+    const { profile: _p, bars: _b, bars30m: _h, v: _v, tickSize, ticksComplete: _c, ticksUntil, ticksGap, history: _y, ...rest } = base;
+    const merged = {
+      ...(profile && profile.length ? { profile } : {}), v: FILE_VERSION_MEASURED, ...rest, receivedAt: next.receivedAt,
+      ...(src.tickSize ? { tickSize: src.tickSize } : {}), ticksComplete: complete, ticksUntil: src.ticksUntil ?? null,
+      ...(src.ticksGap ? { ticksGap: src.ticksGap } : {}),
+      bars30m: [...halves.values()].sort((a, b) => (a.t < b.t ? -1 : 1)), bars,
+      ...(current.history === true && next.history === true ? { history: true } : {})
+    };
+    const gained = bars.length > current.bars.length || measuredCount(merged) > measuredCount(current)
+      || merged.bars30m.length > (current.bars30m || []).length || (complete && current.ticksComplete !== true)
+      || volume(profile) > volume(current.profile);
+    return gained ? merged : null;
+  }
+
   function isComplete(data) {
     if (!data || !Array.isArray(data.bars) || !data.bars.length) return false;
     const last = Date.parse(data.bars[data.bars.length - 1].t);
@@ -313,5 +347,5 @@
     return (list || []).map(r => [r.id, r.root, r.instrumentFull, r.day, r.time, r.type || 'bars', r.executionId, ...(r.type === 'postexit' ? [r.minutes || ''] : r.type === 'history' ? [r.pauseSec ?? ''] : [])].map(clean).join('\t') + '\n').join('');
   }
 
-  return { FILE_VERSION, FILE_VERSION_MEASURED, measuredCount, dayInfo, rootOf, normalizeBarsPayload, shouldReplace, isComplete, createMarketQueue, timeForDay, planBackfill, requestsText };
+  return { FILE_VERSION, FILE_VERSION_MEASURED, measuredCount, mergeDay, dayInfo, rootOf, normalizeBarsPayload, shouldReplace, isComplete, createMarketQueue, timeForDay, planBackfill, requestsText };
 }));

@@ -111,7 +111,7 @@ test('4 shouldReplace: s deltou nahradí bez delty při stejném počtu svíček
 // -------------------------------------------------------------- 5 plán
 
 test('5 planHistory: posledních N, hotové dny, dny bez seance, víc kořenů', () => {
-  const done = { measured: 1380, ticksComplete: true };
+  const done = { bars: 1380, measured: 1380, ticksComplete: true, complete: true };
   const r = H.planHistory({
     roots: ['ES', 'mes', 'ES'], lastDays: 4, today: '2026-11-16',
     stored: { 'ES|2026-11-13': done, 'ES|2026-11-12': { measured: 0 }, 'MES|2026-11-12': { measured: 900, ticksComplete: false } },
@@ -134,7 +134,7 @@ test('5 planHistory: od–do; konec nejpozději včera; neplatný rozsah nic', (
 // ------------------------------------------------------------- 6 fronta
 
 const DAYS = [{ root: 'ES', day: '2026-11-13' }, { root: 'ES', day: '2026-11-12' }, { root: 'ES', day: '2026-11-11' }];
-const good = { ok: true, info: { measured: 1380, ticksComplete: true } };
+const good = { ok: true, info: { bars: 1380, measured: 1380, ticksComplete: true, complete: true } };
 
 test('6 fronta: po jednom dni, pozastavení zastaví rozdávání, po restartu pokračuje', () => {
   const clock = { t: 1000 };
@@ -211,7 +211,7 @@ test('6 main: požadavek z obchodu předběhne historii; jen konektor v12; stav 
     assert.equal(r.written, true);
     assert.equal(h.m.marketHistory().queue.progress().done, 1);
     assert.equal(createHistoryStateStore({ userDataDir: h.base }).read().items[0].state, 'done');
-    assert.ok(!h.sent.some(([ch]) => ch === 'market:saved'), 'obchody se kvůli historii nepřepočítávají');
+    assert.equal(h.sent.filter(([ch]) => ch === 'market:saved').length, 1, 'obchod toho dne se doplní');
     assert.equal(h.bars.isHistoryDay('ES', '2026-11-11'), true);
   } finally { h.cleanup(); }
 });
@@ -265,6 +265,97 @@ test('manifest: dny s deltou a první / poslední den za kořen', () => {
   } finally { h.cleanup(); }
 });
 
+// ------------------------------------------- nálezy nezávislé kontroly
+
+const nullDelta = (p, from, to) => { p.bars.slice(from, to).forEach(b => { b[6] = null; b[7] = null; }); return p; };
+
+test('kontrola: díra v ticích ani useknutý den není hotový', () => {
+  const info = p => B.dayInfo(norm(p).data);
+  assert.equal(H.isDone(info(full())), true);
+  assert.equal(H.isDone(info(nullDelta(full(), 20, 60))), false);
+  const cut = full(); cut.bars = cut.bars.slice(0, 40);
+  assert.equal(H.isDone(info(cut)), false);
+});
+
+test('kontrola: den s obchodem – jiný kontrakt historie nepřepíše, obchod přepíše historii', () => {
+  const h = tempStore();
+  try {
+    h.store.save({ ...old(), instrumentFull: 'ES 09-26' });
+    assert.equal(h.store.contractOf('ES', '2026-11-11'), 'ES 09-26', 'historie si řekne o stejný kontrakt');
+    assert.deepEqual(h.store.save(full(), { history: true }), { ok: false, error: 'other_contract' });
+    assert.equal(h.store.read('ES', '2026-11-11').instrumentFull, 'ES 09-26');
+    h.store.save(full({ root: 'MES', instrumentFull: 'MES 12-26' }), { history: true });
+    assert.equal(h.store.contractOf('MES', '2026-11-11'), '');
+    assert.equal(h.store.save({ ...old(), root: 'MES', instrumentFull: 'MES 09-26' }).written, true);
+    assert.equal(h.store.read('MES', '2026-11-11').instrumentFull, 'MES 09-26');
+  } finally { h.cleanup(); }
+});
+
+test('kontrola: částečné měření nezahodí úplný profil ani svíčky; opakované stažení se uloží', () => {
+  const h = tempStore();
+  const read = () => h.store.read('ES', '2026-11-11');
+  try {
+    h.store.save(old());
+    const part = nullDelta(full({ ticksComplete: false, profile: [[7600, 25]] }), 20, 90);
+    part.bars = part.bars.slice(0, 89); part.bars30m = [];
+    const r = h.store.save(part, { history: true });
+    assert.equal(r.written, true);
+    assert.equal(r.info.measured, 20, 'kratší odpověď měření doplní, ne „nemá ticky“');
+    assert.equal(read().bars.length, 90);
+    assert.deepEqual(read().profile, norm(old()).data.profile);
+    assert.equal('history' in read(), false, 'den s obchodem zůstává dnem s obchodem');
+    assert.equal(h.store.save(full({ ticksComplete: false }), { history: true }).written, true);
+    const again = h.store.save(full(), { history: true });
+    assert.equal(again.written, true, 'stejně svíček, ale ticky už jsou celé');
+    assert.equal(H.isDone(again.info), true);
+    assert.deepEqual(read().bars, norm(full()).data.bars);
+    assert.equal(h.store.save(full(), { history: true }).written, false);
+    assert.equal(h.store.save(old()).written, false, 'svíčky bez delty měření nesmažou');
+    assert.equal(read().ticksComplete, true);
+  } finally { h.cleanup(); }
+});
+
+test('kontrola: delší svíčky z obchodu se přidají k částečnému dni z historie', () => {
+  const h = tempStore();
+  try {
+    const cut = full(); cut.bars = cut.bars.slice(0, 40);
+    h.store.save(cut, { history: true });
+    assert.equal(h.store.save(old()).written, true);
+    const d = h.store.read('ES', '2026-11-11');
+    assert.equal(d.bars.length, 90);
+    assert.equal(B.measuredCount(d), 40);
+    assert.equal(d.ticksComplete, false);
+    assert.equal(d.history, undefined);
+  } finally { h.cleanup(); }
+});
+
+test('kontrola: pozdní odpověď po timeoutu platí; nový plán za běhu nechá rozdaný den', () => {
+  const clock = { t: 0 };
+  const q = H.createHistoryQueue({ now: () => clock.t, timeoutMs: 10, maxTries: 1 });
+  q.start(DAYS);
+  const a = q.take(); clock.t = 20; q.progress();
+  q.done(a.id, good);
+  assert.equal(q.progress().done, 1);
+  const b = q.take();
+  q.start([{ root: 'MES', day: '2026-11-10' }]);
+  assert.equal(q.take(), null);
+  q.done(b.id, good);
+  assert.equal(q.take().root, 'MES');
+});
+
+test('kontrola: odpověď po vypnutí modulu se neuloží a fronta zůstane', () => {
+  const s = onSettings();
+  const h = mainHarness(s);
+  try {
+    h.m.marketHistory().queue.start(DAYS);
+    const req = h.m.marketTakeForConnector(12)[0];
+    s.features.history = false;
+    assert.deepEqual(plain(h.m.handleMarketBars(full({ requestId: req.id }))), { ok: false, error: 'off' });
+    assert.equal(h.bars.read('ES', '2026-11-11'), null);
+    assert.equal(h.m.marketHistory().queue.progress().pending, 3);
+  } finally { h.cleanup(); }
+});
+
 // ----------------------------------------------------------- 8 shoda
 
 test('8 delta a VPOC svíčky dne = snímek u téže svíčky (výstup konektoru nad stejnými ticky)', () => {
@@ -283,6 +374,6 @@ test('konektor v12: historie jen čte, v Playbacku odmítne, mimo vlákno UI, pa
   assert.ok(Number(/FJ_CONNECTOR_VERSION:\s*(\d+)/.exec(src)[1]) >= H.HISTORY_CONNECTOR_VERSION);
   assert.match(src, /PlaybackConnection != null\) return "playback"/);
   assert.match(src, /Task\.Run\(\(\) => SendHistoryDay/);
-  assert.match(src, /Task\.Delay\(HistoryPauseMs/);
+  assert.match(src, /left = HistoryPauseMs\(.*marketPollWanted == 0/, 'pauzu přeruší čekající obchod');
   assert.doesNotMatch(src, /\.Submit\(|CreateOrder|\.Cancel\(|\.Change\(|\.Flatten\(/);
 });

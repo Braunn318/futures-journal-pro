@@ -54,12 +54,23 @@ function createMarketBarsStore({ userDataDir, fs = require('fs'), exportDir = ()
   function save(payload, { history = false } = {}) {
     const norm = FJMarketBars.normalizeBarsPayload(payload, new Date(now()).toISOString());
     if (!norm.ok) return { ok: false, error: norm.error };
-    const data = norm.data;
+    let data = norm.data;
     const file = fileOf(data.root, data.day);
     if (!file) return { ok: false, error: 'invalid' };
     const current = read(data.root, data.day);
     if (history && (!current || current.history === true)) data.history = true;
-    if (!FJMarketBars.shouldReplace(current, data)) {
+    const fromTrades = !!current && current.history !== true;
+    const otherContract = !!current && !!current.instrumentFull && !!data.instrumentFull && current.instrumentFull !== data.instrumentFull;
+    // Den s obchodem drží kontrakt, který se obchodoval – historie ho nepřepíše.
+    if (history && otherContract && fromTrades) return { ok: false, error: 'other_contract' };
+    let replace;
+    if (!history && otherContract && !fromTrades) replace = true; // obchod má přednost před dnem z historie
+    else if (current?.bars?.length && !otherContract && (FJMarketBars.measuredCount(current) || FJMarketBars.measuredCount(data))) {
+      const merged = FJMarketBars.mergeDay(current, data);
+      replace = !!merged;
+      if (merged) data = merged;
+    } else replace = FJMarketBars.shouldReplace(current, data);
+    if (!replace) {
       return { ok: true, written: false, reason: 'not_longer', bars: current?.bars?.length || 0, root: data.root, day: data.day, ...(history ? { info: FJMarketBars.dayInfo(current), ticksError: norm.ticksError || null } : {}) };
     }
     const text = JSON.stringify(data);
@@ -98,6 +109,12 @@ function createMarketBarsStore({ userDataDir, fs = require('fs'), exportDir = ()
       for (const name of daysOf(r)) { const day = name.slice(0, 10); out[r + '|' + day] = infoOf(r, day); }
     }
     return out;
+  }
+
+  // Kontrakt uloženého dne s obchodem – historie si vyžádá ten samý.
+  function contractOf(r, day) {
+    const d = read(r, day);
+    return d && d.history !== true ? String(d.instrumentFull || '') : '';
   }
 
   // Den, který stáhla jen Historie trhu (k žádnému obchodu nepatří)?
@@ -151,7 +168,7 @@ function createMarketBarsStore({ userDataDir, fs = require('fs'), exportDir = ()
     return { written, same };
   }
 
-  return { save, read, storedIndex, infoIndex, isHistoryDay, measuredSummary, status, exportAll, root };
+  return { save, read, storedIndex, infoIndex, isHistoryDay, contractOf, measuredSummary, status, exportAll, root };
 }
 
 module.exports = { createMarketBarsStore };

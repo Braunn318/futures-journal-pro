@@ -8169,7 +8169,8 @@ function settingsDefaults(){
    snapshotLevelTypes:{changed:()=>Object.keys(mk()?.levelTypes||{}).length>0,reset:()=>saveMarketSettings({levelTypes:Object.fromEntries(FJSnapshot.LEVEL_TYPES.map(t=>[t.key,true]))})}
   },
   marketData:{marketVa:{controls:{marketVaPct:String(M.valueAreaPct)}},marketLiveRoots:{controls:{marketLiveRoots:''}},marketPostExit:{controls:{marketPostExitMinutes:String(M.postExitMinutes)}},
-   marketHistory:{controls:{marketHistoryMore:'',marketHistoryMode:M.history.mode,marketHistoryLast:String(M.history.lastDays),marketHistoryPause:String(M.history.pauseSec)}}},
+   marketHistory:{controls:{marketHistoryMore:'',marketHistoryMode:M.history.mode,marketHistoryLast:String(M.history.lastDays),marketHistoryPause:String(M.history.pauseSec)}},
+   marketHistoryRoots:{changed:()=>!!mk()&&JSON.stringify(mk().history?.roots)!==JSON.stringify(M.history.roots)||!!(mk()?.history?.from||mk()?.history?.to),reset:()=>saveMarketSettings({history:{roots:M.history.roots,from:'',to:''}})}},
   account:{accountBasics:{controls:{startingBalance:'100000',usdCzkRate:'23'},save:'saveSettings'}},
   risk:{risk:{controls:{riskMaxDailyDrawdown:'',riskDailyLossTolBelow:'',riskDailyLossTolAbove:'',riskMaxTotalDrawdown:'',riskMaxSlPerDay:'',riskMaxConsecutiveSl:'',riskMaxTradesPerDay:'',riskMaxProfitTradesPerDay:'',riskProfitTargetPerDay:''},save:'saveRiskSettings'}},
   breakEven:{breakEven:{controls:{breakEvenEnabled:'ne',breakEvenThreshold:'0',autoMergeLegs:'ano'},save:'saveBreakEvenSettings'}},
@@ -8562,7 +8563,7 @@ async function renderMarketBarsPanel(s){
 // Historie trhu (samostatný modul, docs/ZADANI_HISTORIE_TRHU.md): rozsah,
 // stahování a stav po dnech. Vypnutý modul = z panelu není vidět nic.
 const MARKET_HISTORY_ROOTS=['ES','MES'];
-const MARKET_HISTORY_ERROR={...MARKET_ERROR_TEXT,no_ticks:'NT8 pro den nemá ticky',session_not_finished:'seance ještě běží',playback:'NT8 je v Playbacku – čeká se na živé připojení',not_connected:'NT8 nemá připojení k datům – čeká se'};
+const MARKET_HISTORY_ERROR={...MARKET_ERROR_TEXT,no_ticks:'NT8 pro den nemá ticky',session_not_finished:'seance ještě běží',playback:'NT8 je v Playbacku – čeká se na živé připojení',not_connected:'NT8 nemá připojení k datům – čeká se',other_contract:'NT8 vrátil jiný kontrakt, než který jsi ten den obchodoval – uložený den zůstal'};
 function marketHistoryDayState(d){
  if(d.state==='inflight')return{mark:'⏳',key:'run',text:'stahuje se'};
  if(d.done){

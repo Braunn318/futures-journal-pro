@@ -21,7 +21,7 @@
   // Pojistka proti nesmyslnému rozsahu (od–do přes desítky let).
   const MAX_DAYS = 1500;
   // Chyby, které nejsou chybou dne: den zůstane ve frontě a zkusí se později.
-  const WAIT_ERRORS = new Set(['playback', 'not_connected']);
+  const WAIT_ERRORS = new Set(['playback', 'not_connected', 'off']);
   const WAIT_MS = 5 * 60000;
 
   const keyOf = (root, day) => root + '|' + day;
@@ -34,10 +34,12 @@
   }
   const weekday = day => new Date(day + 'T12:00:00Z').getUTCDay();
 
-  // Den je hotový, když má deltu a VPOC z ticků, které pokrývají celou seanci.
-  // Zkrácená seance (svátek) je taky hotová – konektor poslal, co se obchodovalo.
+  // Den je hotový, když svíčky končí se seancí a aspoň 98 % jich má deltu a VPOC
+  // z ticků, které seanci pokrývají. Cokoli jiného je „částečně“ a Stáhnout ho
+  // zkusí znovu (NT8 ticky doplňuje se zpožděním).
+  const DONE_SHARE = 0.98;
   function isDone(info) {
-    return !!info && info.measured > 0 && info.ticksComplete === true;
+    return !!info && info.measured > 0 && info.measured >= info.bars * DONE_SHARE && info.ticksComplete === true && info.complete === true;
   }
 
   // Dny ke stažení, nejnovější první. `stored` = { 'KOŘEN|den': dayInfo },
@@ -132,7 +134,8 @@
     // Odpověď konektoru. `info` = dayInfo uloženého souboru (jen při ok).
     function done(id, result) {
       const it = items.find(x => x.id === id);
-      if (!it || finished(it)) return null;
+      // Odpověď po vypršení času se počítá – den se uložil.
+      if (!it || (finished(it) && !(it.state === 'failed' && it.error === 'timeout'))) return null;
       const error = result?.ok ? null : String(result?.error || 'error');
       if (error && WAIT_ERRORS.has(error)) {
         it.state = 'pending';

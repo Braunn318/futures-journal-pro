@@ -70,6 +70,8 @@ namespace NinjaTrader.NinjaScript.AddOns
         // zprávy a požadavky beze změny. Jen s živým připojením, v Playbacku ne.
         private const string CONNECTOR_VERSION = "12";
         private static int marketPolling = 0;
+        // Někdo chtěl požadavky vyzvednout, zatímco běžela pauza historie (verze 12).
+        private static int marketPollWanted = 0;
         private Timer syncTimer;
         // NinjaTrader umí znovu vyvolat ExecutionUpdate pro fill, který už jednou
         // proběhl – typicky po výpadku a obnovení spojení s brokerem/simulátorem.
@@ -472,7 +474,7 @@ namespace NinjaTrader.NinjaScript.AddOns
         private async void PollMarketRequests()
         {
             if (!SEND_MARKET_BARS) return;
-            if (System.Threading.Interlocked.Exchange(ref marketPolling, 1) == 1) return;
+            if (System.Threading.Interlocked.Exchange(ref marketPolling, 1) == 1) { System.Threading.Interlocked.Exchange(ref marketPollWanted, 1); return; }
             try
             {
                 string url = ENDPOINT.Replace("/api/v1/events", "/api/v1/market/requests");
@@ -503,7 +505,10 @@ namespace NinjaTrader.NinjaScript.AddOns
                         {
                             string hId = f[0], hRoot = f[1], hFull = f[2], hDay = f[3], hTime = f[4];
                             await System.Threading.Tasks.Task.Run(() => SendHistoryDay(hId, hRoot, hFull, hDay, hTime));
-                            await System.Threading.Tasks.Task.Delay(HistoryPauseMs(f.Length >= 8 ? f[7] : ""));
+                            // Pauza skončí dřív, když mezitím přišel obchod (požadavky z obchodů jdou první).
+                            System.Threading.Interlocked.Exchange(ref marketPollWanted, 0);
+                            for (int left = HistoryPauseMs(f.Length >= 8 ? f[7] : ""); left > 0 && marketPollWanted == 0; left -= 100)
+                                await System.Threading.Tasks.Task.Delay(Math.Min(100, left));
                         }
                         else await SendMarketBars(f[0], f[1], f[2], f[3], f[4]);
                     }
@@ -642,7 +647,7 @@ namespace NinjaTrader.NinjaScript.AddOns
             if (Connection.PlaybackConnection != null) return "playback";
             lock (Connection.Connections)
                 foreach (Connection c in Connection.Connections)
-                    if (c.PriceStatus == ConnectionStatus.Connected) return null;
+                    if (c.PriceStatus == ConnectionStatus.Connected && (c.Options == null || c.Options.Provider != Provider.Simulator)) return null;
             return "not_connected";
         }
 
@@ -780,9 +785,12 @@ namespace NinjaTrader.NinjaScript.AddOns
             DateTime gapFrom = hasGap ? histEnd : DateTime.MinValue, gapTo = hasGap ? liveSince : DateTime.MinValue;
             Func<DateTime, DateTime, bool> covered = (barStart, barEnd) =>
                 any && barStart >= coveredBegin && barEnd <= coveredEnd && !(hasGap && barStart < gapTo && barEnd > gapFrom);
-            // Kontrola proti minutové historii: chybí-li svíčce víc než 5 % objemu
-            // (a víc než 2 kontrakty), ticky ji nepokrývají celou.
-            Func<double, double, bool> volumeOk = (tickVolume, barVolume) => barVolume - tickVolume <= Math.Max(2, barVolume * 0.05);
+            // Kontrola proti minutové historii: chybí-li svíčce víc než 2 kontrakty
+            // a 0,5 % objemu (zaokrouhlení zdroje), ticky ji nepokrývají celou.
+            // 30min svíčka musí mít navíc změřené všechny svoje minuty.
+            Func<double, double, bool> volumeOk = (tickVolume, barVolume) => barVolume - tickVolume <= Math.Max(2, barVolume * 0.005);
+            var halfBroken = new HashSet<DateTime>();
+            int measuredBars = 0;
 
             var halfVolumes = new Dictionary<DateTime, double>();
             body.Append("\"bars\":[");
@@ -794,6 +802,7 @@ namespace NinjaTrader.NinjaScript.AddOns
                 halfVolumes[hEnd] = halfVolumes.TryGetValue(hEnd, out hv) ? hv + m.V : m.V;
                 BarAgg a;
                 bool measured = tickMinutes.TryGetValue(m.End, out a) && covered(m.End.AddMinutes(-1), m.End) && volumeOk(a.V, m.V);
+                if (measured) measuredBars++; else halfBroken.Add(hEnd);
                 if (i > 0) body.Append(",");
                 body.Append("[\"").Append(m.End.ToUniversalTime().ToString("o")).Append("\",")
                     .Append(Num(m.O)).Append(",").Append(Num(m.H)).Append(",").Append(Num(m.L)).Append(",").Append(Num(m.C)).Append(",")
@@ -807,7 +816,7 @@ namespace NinjaTrader.NinjaScript.AddOns
             {
                 double barVolume;
                 DateTime hEnd = h.End < sessionEnd ? h.End : sessionEnd;
-                if (!covered(h.End.AddMinutes(-30), hEnd) || !halfVolumes.TryGetValue(h.End, out barVolume) || !volumeOk(h.V, barVolume)) continue;
+                if (halfBroken.Contains(h.End) || !covered(h.End.AddMinutes(-30), hEnd) || !halfVolumes.TryGetValue(h.End, out barVolume) || !volumeOk(h.V, barVolume)) continue;
                 if (!first) body.Append(",");
                 first = false;
                 body.Append("[\"").Append(hEnd.ToUniversalTime().ToString("o")).Append("\",")
@@ -818,7 +827,7 @@ namespace NinjaTrader.NinjaScript.AddOns
             }
             body.Append("]");
             if (dayProfile.Count > 0) { body.Append(",\"profile\":["); AppendProfile(body, dayProfile, ts); body.Append("]"); }
-            bool complete = any && coveredBegin == sessionBegin && coveredEnd == sessionEnd && !hasGap;
+            bool complete = any && coveredBegin == sessionBegin && coveredEnd == sessionEnd && !hasGap && measuredBars >= minutes.Count * 0.98;
             body.Append(",\"ticksComplete\":").Append(complete ? "true" : "false")
                 .Append(",\"ticksUntil\":\"").Append((any ? coveredEnd : sessionBegin).ToUniversalTime().ToString("o")).Append("\"");
             if (hasGap) body.Append(",\"ticksGap\":[\"").Append(gapFrom.ToUniversalTime().ToString("o")).Append("\",\"").Append(gapTo.ToUniversalTime().ToString("o")).Append("\"]");
