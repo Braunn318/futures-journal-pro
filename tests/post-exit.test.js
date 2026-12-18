@@ -147,7 +147,7 @@ test('nastavení: feature postExit (doporučená, potřebuje svíčky) a okno 1�
 
 test('konektor v11: postexit jen čte, posílá market_postexit z historie + živých ticků', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'CONNECTORS', 'NinjaTrader8', 'FuturesJournalCapture.cs'), 'utf8');
-  assert.match(src, /CONNECTOR_VERSION = "11"/);
+  assert.match(src, /CONNECTOR_VERSION = "12"/);
   assert.match(src, /f\[5\] == "postexit"\) await SendPostExit/);
   const body = src.slice(src.indexOf('Task SendPostExit'), src.indexOf('// Z minutových svíček a ticků (sessionBegin'));
   assert.match(body, /WithTicks\(/);

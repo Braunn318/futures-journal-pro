@@ -11,7 +11,7 @@ using NinjaTrader.NinjaScript;
 #endregion
 
 // Futures Journal PRO – NinjaTrader 8 Execution + Position Sync Connector
-// FJ_CONNECTOR_VERSION: 11
+// FJ_CONNECTOR_VERSION: 12
 // (Zvyš při každé změně toho, co konektor posílá – aplikace podle toho pozná
 // zastaralou instalaci v NT a jednou nabídne přeinstalaci.)
 // Exekuce se posílají okamžitě. Úplný stav pozic se posílá při každé změně
@@ -65,7 +65,10 @@ namespace NinjaTrader.NinjaScript.AddOns
         private const bool SEND_ORDER_UPDATES = true;
         // Verze 11: pohyb ceny po výstupu (požadavek "postexit" → zpráva
         // "market_postexit": high / low okna N minut po výstupu a jejich časy z ticků).
-        private const string CONNECTOR_VERSION = "11";
+        // Verze 12: den historie (požadavek "history", Data trhu → Historie trhu):
+        // svíčky dne s deltou a VPOC z ticků a 30min svíčky s profilem. Ostatní
+        // zprávy a požadavky beze změny. Jen s živým připojením, v Playbacku ne.
+        private const string CONNECTOR_VERSION = "12";
         private static int marketPolling = 0;
         private Timer syncTimer;
         // NinjaTrader umí znovu vyvolat ExecutionUpdate pro fill, který už jednou
@@ -494,6 +497,14 @@ namespace NinjaTrader.NinjaScript.AddOns
                         if (f.Length >= 7 && f[5] == "snapshot") await SendMarketSnapshot(f[0], f[1], f[2], f[3], f[4], f[6]);
                         // Sloupec 8 (verze 11): minuty okna pohybu po výstupu.
                         else if (f.Length >= 7 && f[5] == "postexit") await SendPostExit(f[0], f[1], f[2], f[3], f[4], f[6], f.Length >= 8 ? f[7] : "30");
+                        // Den historie (verze 12); sloupec 8 = pauza po dni v sekundách.
+                        // Běží celý mimo vlákno, které se zeptalo (nikdy ve vlákně UI).
+                        else if (f.Length >= 6 && f[5] == "history")
+                        {
+                            string hId = f[0], hRoot = f[1], hFull = f[2], hDay = f[3], hTime = f[4];
+                            await System.Threading.Tasks.Task.Run(() => SendHistoryDay(hId, hRoot, hFull, hDay, hTime));
+                            await System.Threading.Tasks.Task.Delay(HistoryPauseMs(f.Length >= 8 ? f[7] : ""));
+                        }
                         else await SendMarketBars(f[0], f[1], f[2], f[3], f[4]);
                     }
                 }
@@ -601,6 +612,245 @@ namespace NinjaTrader.NinjaScript.AddOns
                     : "\"bars\":[" + bars.ToString() + "]" + (profile.Length > 0 ? ",\"profile\":[" + profile.ToString() + "]" : "")) +
             "}";
             await PostJson(json);
+        }
+
+        // ---------------- Historie trhu (verze 12) ----------------
+        // Celá skončená seance pro Backtest Lab, zprávou "market_bars" v rozšířeném
+        // tvaru (starší tvar má jen svíčky a profil dne):
+        //  - bars: [konec, O, H, L, C, objem, delta, [VPOC…]] – OHLCV z minutové
+        //    historie, delta a VPOC z ticků; svíčka, kterou ticky nepokrývají
+        //    celou, má delta i VPOC null (nikdy odhad z minut),
+        //  - bars30m: [konec, O, H, L, C, objem, delta, [VPOC…], [[cena, objem]…]]
+        //    z ticků, jen celé pokryté,
+        //  - profile = objem na cenách za seanci, ticksComplete / ticksUntil /
+        //    ticksGap jako u snímku.
+        // Pravidla (tick rule od začátku seance, zařazení ticku do svíčky, VPOC při
+        // shodě) jsou stejná jako v BuildSnapshot.
+        private const int HISTORY_PAUSE_DEFAULT_MS = 2000;
+
+        private static int HistoryPauseMs(string seconds)
+        {
+            double s;
+            if (!double.TryParse(seconds, NumberStyles.Float, CultureInfo.InvariantCulture, out s) || s < 0 || s > 60) return HISTORY_PAUSE_DEFAULT_MS;
+            return (int)(s * 1000);
+        }
+
+        // Proč teď historii stáhnout nejde: Playback vrací jen přehrávaný den a
+        // bez připojení by přišla jen neúplná data z mezipaměti.
+        private static string HistoryBlocked()
+        {
+            if (Connection.PlaybackConnection != null) return "playback";
+            lock (Connection.Connections)
+                foreach (Connection c in Connection.Connections)
+                    if (c.PriceStatus == ConnectionStatus.Connected) return null;
+            return "not_connected";
+        }
+
+        private static async System.Threading.Tasks.Task SendHistoryDay(string id, string root, string full, string day, string timeIso)
+        {
+            string error = null;
+            string instrumentFull = full ?? "";
+            string hoursName = "";
+            DateTime sessionBegin = DateTime.MinValue, sessionEnd = DateTime.MinValue;
+            StringBuilder body = new StringBuilder();
+            try
+            {
+                DateTime atUtc = DateTime.MinValue;
+                error = HistoryBlocked();
+                if (error == null && !DateTime.TryParse(timeIso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out atUtc))
+                    error = "bad_time";
+                else if (error == null)
+                {
+                    DateTime at = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc).ToLocalTime();
+                    Instrument instrument = ResolveInstrument(full, root, at);
+                    TradingHours hours = instrument == null ? null : (!string.IsNullOrEmpty(MARKET_TRADING_HOURS)
+                        ? TradingHours.Get(MARKET_TRADING_HOURS)
+                        : (instrument.MasterInstrument != null ? instrument.MasterInstrument.TradingHours : null));
+                    SessionIterator sessions = hours == null ? null : new SessionIterator(hours);
+                    if (instrument == null) error = "instrument_not_found";
+                    else if (hours == null) error = "no_trading_hours";
+                    else if (!sessions.GetNextSession(at, true)) error = "no_session";
+                    else
+                    {
+                        instrumentFull = instrument.FullName ?? "";
+                        hoursName = hours.Name ?? "";
+                        sessionBegin = sessions.ActualSessionBegin;
+                        sessionEnd = sessions.ActualSessionEnd;
+                        if (sessionBegin > at || sessionEnd < at) error = "no_session_that_day";
+                        else if (sessionEnd > DateTime.Now) error = "session_not_finished";
+                        else
+                        {
+                            var minutes = new List<MinBar>();
+                            error = await FetchMinuteList(instrument, hours, sessionBegin, sessionEnd, sessionEnd, minutes);
+                            if (error == null)
+                            {
+                                DateTime sb = sessionBegin, se = sessionEnd;
+                                double ts = instrument.MasterInstrument.TickSize;
+                                var lTimes = new List<DateTime>(); var lPrices = new List<double>(); var lVolumes = new List<double>();
+                                DateTime liveSince = LiveSlice(instrument, sb, se, lTimes, lPrices, lVolumes);
+                                string tickError = await WithTicksBackground(instrument, hours, sb, se, b =>
+                                {
+                                    BuildHistory(sb, se, ts, minutes, b, liveSince, lTimes, lPrices, lVolumes, body);
+                                    return null;
+                                });
+                                body.Append(",\"tickSize\":").Append(Num(ts));
+                                // Bez ticků jdou jen svíčky (delta a VPOC null) – aplikace den nebere jako hotový.
+                                if (tickError != null)
+                                {
+                                    body.Clear();
+                                    BuildHistory(sb, se, ts, minutes, null, liveSince, lTimes, lPrices, lVolumes, body);
+                                    body.Append(",\"tickSize\":").Append(Num(ts));
+                                    body.Append(",\"ticksError\":\"").Append(Escape(tickError.Replace("\r", " ").Replace("\n", " "))).Append("\"");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "error: " + ex.Message;
+            }
+
+            string json = "{" +
+                "\"source\":\"ninjatrader\"," +
+                "\"type\":\"market_bars\"," +
+                "\"requestId\":\"" + Escape(id) + "\"," +
+                "\"root\":\"" + Escape(root) + "\"," +
+                "\"instrumentFull\":\"" + Escape(instrumentFull) + "\"," +
+                "\"day\":\"" + Escape(day) + "\"," +
+                "\"tradingHours\":\"" + Escape(hoursName) + "\"," +
+                "\"timeZone\":\"" + Escape(NtTimeZoneId()) + "\"," +
+                (sessionBegin > DateTime.MinValue ? "\"sessionBegin\":\"" + sessionBegin.ToUniversalTime().ToString("o") + "\"," : "") +
+                (sessionEnd > DateTime.MinValue ? "\"sessionEnd\":\"" + sessionEnd.ToUniversalTime().ToString("o") + "\"," : "") +
+                (error != null
+                    ? "\"error\":\"" + Escape(error.Replace("\r", " ").Replace("\n", " ")) + "\""
+                    : body.ToString()) +
+            "}";
+            await PostJson(json);
+        }
+
+        // Jeden průchod ticky seance: historie do začátku živých ticků, pak živé.
+        private static void BuildHistory(DateTime sessionBegin, DateTime sessionEnd, double ts, List<MinBar> minutes, Bars ticks,
+            DateTime liveSince, List<DateTime> lTimes, List<double> lPrices, List<double> lVolumes, StringBuilder body)
+        {
+            bool hasLive = liveSince != DateTime.MaxValue && lTimes.Count > 0;
+            var tickMinutes = new Dictionary<DateTime, BarAgg>();
+            var halves = new List<BarAgg>();
+            var dayProfile = new Dictionary<long, double>();
+            double lastPrice = double.NaN;
+            int lastDirection = 0;
+            DateTime firstTick = DateTime.MaxValue, histEnd = sessionBegin, lastTick = sessionBegin;
+            Action<DateTime, double, double> add = (t, p, v) =>
+            {
+                if (!double.IsNaN(lastPrice)) { if (p > lastPrice) lastDirection = 1; else if (p < lastPrice) lastDirection = -1; }
+                lastPrice = p;
+                if (t < firstTick) firstTick = t;
+                if (t > lastTick) lastTick = t;
+                long key = PriceKey(p, ts);
+                DateTime mEnd = CeilTo(t, sessionBegin, 1);
+                BarAgg m;
+                if (!tickMinutes.TryGetValue(mEnd, out m)) { m = new BarAgg { End = mEnd }; tickMinutes[mEnd] = m; }
+                m.Add(p, v, lastDirection, key);
+                DateTime hEnd = CeilTo(t, sessionBegin, 30);
+                if (halves.Count == 0 || halves[halves.Count - 1].End != hEnd) halves.Add(new BarAgg { End = hEnd });
+                halves[halves.Count - 1].Add(p, v, lastDirection, key);
+                AddVolume(dayProfile, key, v);
+            };
+            int count = ticks == null ? 0 : ticks.Count;
+            for (int i = 0; i < count; i++)
+            {
+                DateTime t = ticks.GetTime(i);
+                if (t <= sessionBegin || t > sessionEnd) continue;
+                double p = ticks.GetClose(i);
+                if (!IsUsablePrice(p)) continue;
+                if (t > histEnd) histEnd = t;
+                if (hasLive && t >= liveSince) continue;
+                add(t, p, ticks.GetVolume(i));
+            }
+            if (hasLive) for (int i = 0; i < lTimes.Count; i++) add(lTimes[i], lPrices[i], lVolumes[i]);
+
+            // Pokrytí: ticky začínají v první a končí v poslední minutové svíčce dne
+            // (po poslední svíčce už se neobchodovalo), jinak jen mezi prvním a posledním tickem.
+            DateTime firstBarEnd = minutes[0].End, lastBarStart = minutes[minutes.Count - 1].End.AddMinutes(-1);
+            bool any = firstTick != DateTime.MaxValue;
+            DateTime coveredBegin = any && firstTick <= firstBarEnd ? sessionBegin : firstTick;
+            DateTime coveredEnd = any && (hasLive || lastTick > lastBarStart) ? sessionEnd : lastTick;
+            bool hasGap = hasLive && liveSince - histEnd > LIVE_JOIN && liveSince > sessionBegin + LIVE_JOIN;
+            DateTime gapFrom = hasGap ? histEnd : DateTime.MinValue, gapTo = hasGap ? liveSince : DateTime.MinValue;
+            Func<DateTime, DateTime, bool> covered = (barStart, barEnd) =>
+                any && barStart >= coveredBegin && barEnd <= coveredEnd && !(hasGap && barStart < gapTo && barEnd > gapFrom);
+            // Kontrola proti minutové historii: chybí-li svíčce víc než 5 % objemu
+            // (a víc než 2 kontrakty), ticky ji nepokrývají celou.
+            Func<double, double, bool> volumeOk = (tickVolume, barVolume) => barVolume - tickVolume <= Math.Max(2, barVolume * 0.05);
+
+            var halfVolumes = new Dictionary<DateTime, double>();
+            body.Append("\"bars\":[");
+            for (int i = 0; i < minutes.Count; i++)
+            {
+                MinBar m = minutes[i];
+                DateTime hEnd = CeilTo(m.End, sessionBegin, 30);
+                double hv;
+                halfVolumes[hEnd] = halfVolumes.TryGetValue(hEnd, out hv) ? hv + m.V : m.V;
+                BarAgg a;
+                bool measured = tickMinutes.TryGetValue(m.End, out a) && covered(m.End.AddMinutes(-1), m.End) && volumeOk(a.V, m.V);
+                if (i > 0) body.Append(",");
+                body.Append("[\"").Append(m.End.ToUniversalTime().ToString("o")).Append("\",")
+                    .Append(Num(m.O)).Append(",").Append(Num(m.H)).Append(",").Append(Num(m.L)).Append(",").Append(Num(m.C)).Append(",")
+                    .Append(Num(m.V)).Append(",");
+                if (measured) body.Append(Num(a.Delta)).Append(",[").Append(VpocList(a.Profile, ts, null, null, null)).Append("]]");
+                else body.Append("null,null]");
+            }
+            body.Append("],\"bars30m\":[");
+            bool first = true;
+            foreach (BarAgg h in halves)
+            {
+                double barVolume;
+                DateTime hEnd = h.End < sessionEnd ? h.End : sessionEnd;
+                if (!covered(h.End.AddMinutes(-30), hEnd) || !halfVolumes.TryGetValue(h.End, out barVolume) || !volumeOk(h.V, barVolume)) continue;
+                if (!first) body.Append(",");
+                first = false;
+                body.Append("[\"").Append(hEnd.ToUniversalTime().ToString("o")).Append("\",")
+                    .Append(Num(h.O)).Append(",").Append(Num(h.H)).Append(",").Append(Num(h.L)).Append(",").Append(Num(h.C)).Append(",")
+                    .Append(Num(h.V)).Append(",").Append(Num(h.Delta)).Append(",[").Append(VpocList(h.Profile, ts, null, null, null)).Append("],[");
+                AppendProfile(body, h.Profile, ts);
+                body.Append("]]");
+            }
+            body.Append("]");
+            if (dayProfile.Count > 0) { body.Append(",\"profile\":["); AppendProfile(body, dayProfile, ts); body.Append("]"); }
+            bool complete = any && coveredBegin == sessionBegin && coveredEnd == sessionEnd && !hasGap;
+            body.Append(",\"ticksComplete\":").Append(complete ? "true" : "false")
+                .Append(",\"ticksUntil\":\"").Append((any ? coveredEnd : sessionBegin).ToUniversalTime().ToString("o")).Append("\"");
+            if (hasGap) body.Append(",\"ticksGap\":[\"").Append(gapFrom.ToUniversalTime().ToString("o")).Append("\",\"").Append(gapTo.ToUniversalTime().ToString("o")).Append("\"]");
+        }
+
+        // Jako WithTicks, ale ticky se zpracují ve vlákně na pozadí, ne ve vlákně,
+        // ve kterém NinjaTrader data předal (celá seance ES je přes milion ticků).
+        private static async System.Threading.Tasks.Task<string> WithTicksBackground(Instrument instrument, TradingHours hours, DateTime from, DateTime to, Func<Bars, string> work)
+        {
+            var tcs = new System.Threading.Tasks.TaskCompletionSource<string>();
+            BarsRequest request = new BarsRequest(instrument, from, to);
+            request.BarsPeriod = new BarsPeriod { BarsPeriodType = BarsPeriodType.Tick, Value = 1 };
+            request.TradingHours = hours;
+            try
+            {
+                Bars bars = null;
+                request.Request((req, code, message) =>
+                {
+                    if (code != ErrorCode.NoError || req.Bars == null) { System.Threading.Tasks.Task.Run(() => tcs.TrySetResult("data: " + code + " " + message)); return; }
+                    bars = req.Bars;
+                    System.Threading.Tasks.Task.Run(() => tcs.TrySetResult(null));
+                });
+                var finished = await System.Threading.Tasks.Task.WhenAny(tcs.Task, System.Threading.Tasks.Task.Delay(180000)).ConfigureAwait(false);
+                if (finished != tcs.Task) return "timeout";
+                if (tcs.Task.Result != null) return tcs.Task.Result;
+                return work(bars);
+            }
+            catch (Exception ex) { return "error: " + ex.Message; }
+            finally
+            {
+                request.Dispose();
+            }
         }
 
         // ---------------- Živé ticky (verze 7) ----------------
