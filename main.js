@@ -3011,8 +3011,7 @@ function startCaptureServer() {
       const settings = dataDirAvailable() ? readCaptureSettings() : { apiKey: captureKeyCache.key, _readFailed: !captureKeyCache.key };
       if (settings._readFailed) return sendJson(res, 503, { ok: false, error: 'Nastavení nejde přečíst, zkus to znovu.' });
       if (key !== settings.apiKey) return sendJson(res, 401, { ok: false, error: 'Neplatný API klíč.' });
-      marketPoll.at = Date.now();
-      marketPoll.version = Number(req.headers['x-fj-connector-version']) || null;
+      noteMarketPoll(Number(req.headers['x-fj-connector-version']) || null);
       const list = marketTakeForConnector(marketPoll.version);
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end(FJMarketBarsMain().requestsText(list));
@@ -3557,8 +3556,11 @@ ipcMain.handle('capture:ninjaConnectorStatus', async () => {
     // aktualizaci NT8 pak platí i tehdy, když ho aktualizace odstranila.
     if (status.installed && !settings.ntConnectorSeen && !settings._readFailed) writeCaptureSettings({ ...settings, ntConnectorSeen: true });
     const ntVersion = await readNinjaTraderVersion();
+    const runningVersion = runningConnectorVersion();
     return {
       ...status,
+      runningVersion,
+      needsCompile: connectorNeedsCompile(status, requiredVersion, runningVersion),
       ntVersion,
       ntSeenVersion: settings.ntSeenVersion || '',
       ntUpdateNotice: settings.ntUpdateNotice !== false,
@@ -3803,6 +3805,24 @@ function snapshotConnectorRequired(settings) {
   return wantsCurrent30 ? CURRENT30_CONNECTOR_VERSION : SNAPSHOT_CONNECTOR_VERSION;
 }
 const marketPoll = { at: null, version: null };
+// Verze konektoru, který v NT8 právě BĚŽÍ (hlásí ji v každém dotazu). Soubor .cs
+// může být novější: po přeinstalaci bez F5 běží dál stará kompilace.
+const MARKET_POLL_FRESH_MS = 180000;
+function runningConnectorVersion(now = Date.now()) {
+  return marketPoll.at && now - marketPoll.at < MARKET_POLL_FRESH_MS ? marketPoll.version : null;
+}
+function noteMarketPoll(version) {
+  const before = runningConnectorVersion();
+  marketPoll.at = Date.now();
+  marketPoll.version = version;
+  if (before === version) return;
+  // NT8 se spustil, nebo běží jiná verze – renderer zkontroluje upozornění.
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('market:connector', { version }); } catch { /* okno se zavírá */ }
+}
+// Nainstalovaný soubor stačí, ale běží starší kompilace → chybí F5.
+function connectorNeedsCompile(status, requiredVersion, runningVersion) {
+  return !!(status?.installed && !status.outdated && runningVersion && runningVersion < Math.min(requiredVersion, status.currentVersion));
+}
 let marketBatch = null;
 let marketBarsModule = null;
 function FJMarketBarsMain() { return marketBarsModule || (marketBarsModule = require('./app/market-bars.js')); }
@@ -3951,6 +3971,7 @@ function marketTakeForConnector(version) {
   const snapshots = marketOn('snapshot') && Number(version) >= SNAPSHOT_CONNECTOR_VERSION;
   const postExits = marketOn('postExit') && Number(version) >= (typeof POSTEXIT_CONNECTOR_VERSION === 'number' ? POSTEXIT_CONNECTOR_VERSION : 11);
   if (!bars && !snapshots && !postExits) return [];
+  if (bars && !postExits && marketOn('postExit')) marketPostExitFallback();
   return marketQueue().take(1, it => (it.type === 'snapshot' ? snapshots : it.type === 'postexit' ? postExits : bars));
 }
 // ---- Pohyb ceny po výstupu (Data trhu → postExit, konektor v11) ----
@@ -3960,6 +3981,16 @@ function marketTakeForConnector(version) {
 // <userData>/market-postexit/<KOŘEN>/<den>.json, přidá se k neimportovaným
 // trade_closed a renderer ji použije přes market:dataFor (FJPostExit).
 const POSTEXIT_CONNECTOR_VERSION = 11;
+// Běžící konektor pohyb po výstupu neumí: po skončení okna se jednou vyžádají
+// svíčky dne (odhad). Požadavek na ticky čeká dál na konektor v11.
+function marketPostExitFallback() {
+  for (const it of marketQueue().due('postexit')) {
+    if (it.barsAsked) continue;
+    const bars = marketQueue().enqueue({ root: it.root, instrumentFull: it.instrumentFull, day: it.day, time: it.time, reason: 'postExit' });
+    // Rozdaný dotaz mohl odejít ještě před koncem okna – zkusí se příště.
+    if (bars && bars.state === 'pending') it.barsAsked = true;
+  }
+}
 function marketAfterPositionClosed(info) {
   if (!info?.executionId || !marketOn('postExit')) return null;
   const minutes = marketSettingsNow().postExitMinutes || 30;
@@ -4029,15 +4060,25 @@ function processMarketPostExit(payload) {
   return stored;
 }
 // Zpětné doplnění pohybu po výstupu (obchody bez načtených hodnot).
-function planBackfillPostExits(trades, batch) {
+function postExitTimes() {
+  const out = {};
+  try {
+    for (const e of readCaptureEvents()) {
+      if (e.type === 'trade_closed' && e.source === 'ninjatrader' && e.sourceExecutionId && e.exitTime) out[String(e.sourceExecutionId).replace(/#\d+$/, '')] = e.exitTime;
+    }
+  } catch (error) { logError('Data trhu – časy výstupů', error); }
+  return out;
+}
+function planBackfillPostExits(trades, batch = null, { onlyNew = false } = {}) {
   if (!marketOn('postExit')) return 0;
   const minutes = marketSettingsNow().postExitMinutes || 30;
   let n = 0;
+  const exitTimes = postExitTimes();
   const storedCache = new Map();
   const storedFor = (root, day) => { const k = root + '|' + day; if (!storedCache.has(k)) storedCache.set(k, readStoredPostExits(root, day)); return storedCache.get(k); };
   for (const t of trades) {
-    const plan = FJPostExit.planPostExitBackfill({ trades: [t], stored: t ? storedFor(t.instrument, t.date) : {}, minutes });
-    for (const p of plan) if (marketQueue().enqueue({ type: 'postexit', ...p, reason: 'backfill' }, batch)) n++;
+    const plan = FJPostExit.planPostExitBackfill({ trades: [t], stored: t ? storedFor(t.instrument, t.date) : {}, minutes, exitTimes });
+    for (const p of plan) if (!(onlyNew && marketQueue().known('postexit', p.executionId)) && marketQueue().enqueue({ type: 'postexit', ...p, reason: 'backfill' }, batch)) n++;
   }
   return n;
 }
@@ -4166,6 +4207,20 @@ ipcMain.handle('market:backfill', async (_event, journalIds) => {
     notifyMarketProgress();
     return { ok: true, batch: marketBatch, count: plan.length + snapshots, snapshots };
   } catch (error) { logError('market:backfill', error); return { ok: false, error: error.message }; }
+});
+// Po startu aplikace: fronta je jen v paměti, takže obchody posledních dnů bez
+// ticků po výstupu se zařadí znovu. Co už v tomhle běhu ve frontě bylo, ne.
+const POSTEXIT_CATCHUP_DAYS = 14;
+ipcMain.handle('market:catchUpPostExit', async (_event, journalIds) => {
+  try {
+    if (!marketOn('postExit')) return { ok: true, count: 0 };
+    const since = localDateOf(new Date(Date.now() - POSTEXIT_CATCHUP_DAYS * 86400000).toISOString());
+    const trades = [];
+    for (const id of Array.isArray(journalIds) ? journalIds : []) {
+      try { trades.push(...(readJournal(id)?.trades || []).filter(t => String(t?.date || '') >= since)); } catch (error) { logError('Data trhu – čtení deníku ' + id, error); }
+    }
+    return { ok: true, count: planBackfillPostExits(trades, null, { onlyNew: true }) };
+  } catch (error) { logError('market:catchUpPostExit', error); return { ok: false, error: error.message }; }
 });
 ipcMain.handle('market:cancel', async () => {
   const n = marketBatch ? marketQueue().cancelBatch(marketBatch) : 0;

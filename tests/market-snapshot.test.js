@@ -300,7 +300,7 @@ function mainHarness(market) {
   const prevCalls = [];
   const stored = [];
   const sent = [];
-  const m = loadMain(['processMarketSnapshot', 'marketAfterEntry', 'marketTakeForConnector', 'earlyMarketSnapshots', 'takeEarlyMarketSnapshot', 'recentClosedEntries', 'SNAPSHOT_CONNECTOR_VERSION', 'marketRefreshSnapshot'], {
+  const m = loadMain(['processMarketSnapshot', 'marketAfterEntry', 'marketTakeForConnector', 'marketPostExitFallback', 'POSTEXIT_CONNECTOR_VERSION', 'earlyMarketSnapshots', 'takeEarlyMarketSnapshot', 'recentClosedEntries', 'SNAPSHOT_CONNECTOR_VERSION', 'marketRefreshSnapshot'], {
     FJSnapshot, FJMarketBars, FJMarketBarsMain: () => FJMarketBars,
     storeSnapshot: (root, day, snap) => { stored.push([root, day, snap.executionId]); return true; },
     mainWindow: { isDestroyed: () => false, webContents: { send: (ch, data) => sent.push([ch, data]) } },

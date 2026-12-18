@@ -87,6 +87,9 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   marketSetSettings: patch => ipcRenderer.invoke('market:setSettings', patch),
   marketStatus: () => ipcRenderer.invoke('market:status'),
   marketBackfill: journalIds => ipcRenderer.invoke('market:backfill', journalIds),
+  // Pohyb po výstupu: dohnat požadavky ztracené restartem; konektor NT8 se ozval
+  marketCatchUpPostExit: journalIds => ipcRenderer.invoke('market:catchUpPostExit', journalIds),
+  onMarketConnector: cb => ipcRenderer.on('market:connector', (_event, data) => cb(data)),
   marketCancel: () => ipcRenderer.invoke('market:cancel'),
   marketOpenFolder: () => ipcRenderer.invoke('market:openFolder'),
   onMarketProgress: cb => ipcRenderer.on('market:progress', (_event, data) => cb(data)),

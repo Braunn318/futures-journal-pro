@@ -152,17 +152,22 @@
     return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])).toISOString();
   }
 
-  // Zpětné doplnění: obchody bez načteného pohybu a bez ručních hodnot.
-  function planPostExitBackfill({ trades = [], stored = {}, now = Date.now(), minutes = 30 } = {}) {
+  // Zpětné doplnění: obchody bez načteného pohybu nebo jen s odhadem ze svíček
+  // (ticky ho nahradí), nikdy s ručními hodnotami. `exitTimes` { exekuce: ISO }
+  // = přesný čas výstupu; obchod sám zná jen HH:MM, okno by pak zabralo i pohyb
+  // před výstupem.
+  function planPostExitBackfill({ trades = [], stored = {}, now = Date.now(), minutes = 30, exitTimes = {} } = {}) {
     const out = [];
     for (const t of trades) {
       if (!t || t.kind === 'SWING' || t.recordType === 'SETUP_ONLY') continue;
       if (t.fillStatus && t.fillStatus !== 'FILLED') continue;
-      if (t.postExitSource || filled(t.postExitFavorableTicks) || filled(t.postExitAdverseTicks)) continue;
+      const estimate = t.postExitSource === 'bars-estimate';
+      if (!estimate && (t.postExitSource || filled(t.postExitFavorableTicks) || filled(t.postExitAdverseTicks))) continue;
       if (!(num(t.exitPrice) > 0) || !sideOf(t)) continue;
-      const time = localIso(t.date, t.exitTime);
-      if (!time || ms(time) + minutes * MINUTE > now) continue;
       const executionId = lastExitExecutionId(t) || 'pe-' + t.id;
+      const exact = ms(exitTimes[executionId]);
+      const time = exact != null ? new Date(exact).toISOString() : localIso(t.date, t.exitTime);
+      if (!time || ms(time) + minutes * MINUTE > now) continue;
       if (stored[executionId]) continue;
       out.push({ executionId, root: t.instrument, day: t.date, time, minutes });
     }

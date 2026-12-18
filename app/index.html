@@ -2863,6 +2863,7 @@ async function load(){
  // load() běží až po přihlášení, takže okno nepřekryje přihlašovací obrazovku;
  // při přepnutí deníku se znovu neukáže (hlídá connectorNoticeChecked).
  setTimeout(()=>maybeShowConnectorNotice(),800);
+ if(!marketRefillDone)setTimeout(()=>{refillRecentMarketData().then(()=>catchUpPostExit()).catch(err=>console.warn('Data trhu po otevření deníku',err))},1500);
 }
 function fillSettings(){
  $('startingBalance').value=settings.startingBalance;$('currency').value='USD';$('usdCzkRate').value=settings.usdCzkRate||23;
@@ -4681,6 +4682,39 @@ function applyPostExitFromMarket(trade,files,m){
  const out=FJPostExit.applyPostExit(trade,res);
  if(out.changed)applyPostExitFields(out.trade,settings,{deriveCourse:false});
  return out;
+}
+// Po otevření deníku (každé přepnutí stránku znovu načte): data z NT8 mohla
+// přijít, když byl otevřený jiný deník – onMarketSaved doplňuje jen otevřený.
+// Projde futures obchody posledních 14 dnů a main zařadí chybějící ticky.
+const MARKET_REFILL_DAYS=14;
+let marketRefillDone=false;
+async function refillRecentMarketData(){
+ if(marketRefillDone)return 0;
+ marketRefillDone=true;
+ const m=await marketSettings();
+ if(!m.enabled)return 0;
+ const journalId=activeJournalId;
+ const since=localDateStr(new Date(Date.now()-MARKET_REFILL_DAYS*86400000));
+ const list=(trades||[]).filter(t=>t&&t.kind!=='SWING'&&String(t.date||'')>=since);
+ let saved=0;
+ for(const t of list){
+  const before=JSON.stringify(t);
+  const r=await applyMarketDataToTrade(t);
+  if(!r.changed.length)continue;
+  // Obchod mezitím upravený nebo smazaný se nechá být.
+  const ok=await writeJournalFresh(journalId,data=>{
+   const i=(data.trades||[]).findIndex(x=>x?.id===t.id);
+   if(i<0||JSON.stringify(data.trades[i])!==before)return false;
+   data.trades[i]={...r.trade,updatedAt:Date.now()};
+  });
+  if(ok)saved++;
+ }
+ if(saved&&journalId===activeJournalId)await load();
+ return saved;
+}
+function catchUpPostExit(){
+ const ids=(journalProfiles||[]).filter(j=>j?.journalType!=='CFD_SWING').map(j=>j.id);
+ return window.desktopAPI?.marketCatchUpPostExit?.(ids);
 }
 // Svíčky dne uložené (konektor, zpětné doplnění) → průchod u obchodů aktivního
 // deníku z toho dne (a u obchodů dalších dnů, kterým chybí včerejšek).
@@ -8484,6 +8518,8 @@ async function renderMarketBarsPanel(s){
   else if(ns&&!ns.installed)conn='⚠️ Konektor NT8 není nainstalovaný (Integrace → NinjaTrader).';
   else conn='Konektor se zatím neozval – běží NinjaTrader s připojením k datům? Ptá se jednou za minutu.';
  }
+ const cs=await window.desktopAPI.captureNinjaConnectorStatus?.().catch(()=>null);
+ if(cs?.needsCompile)conn='⚠️ '+connectorCompileText(cs);
  $('marketConnectorInfo').textContent=conn;
  renderMarketProgress(st);
 }
@@ -10349,11 +10385,16 @@ function ntUpdateNoticeAction(status){
 // závažnosti: nesedící API klíč (obchody se neimportují vůbec) → aktualizovaný
 // NinjaTrader → starší verze konektoru. Klíč a NT8 se hlásí jednou za běh
 // aplikace, dokud trvají; starší verze jednou pro danou verzi konektoru.
-function connectorNoticeKind(status,seenVersion,{keyNoticeShown=false,ntNoticeDismissed=false}={}){
+// 'compile' = soubor konektoru je aktuální, ale v NT8 běží starší kompilace.
+function connectorCompileText(status){
+ return `V NinjaTraderu běží konektor v${status.runningVersion}, nainstalovaná je v${status.installedVersion}. Otevři v NinjaTraderu NinjaScript Editor a stiskni F5.`;
+}
+function connectorNoticeKind(status,seenVersion,{keyNoticeShown=false,ntNoticeDismissed=false,compileNoticeShown=false}={}){
  if(!status)return null;
  if((status.keyMismatch||status.rejectedActive)&&!keyNoticeShown)return 'key';
  if(ntUpdateNoticeAction(status)==='notice'&&!ntNoticeDismissed)return 'nt';
  if(shouldShowConnectorNotice(status,seenVersion))return 'outdated';
+ if(status.needsCompile&&!compileNoticeShown)return 'compile';
  return null;
 }
 function ninjaConnectorStateHTML(status){
@@ -10365,6 +10406,7 @@ function ninjaConnectorStateHTML(status){
   parts.push(status.keyMismatch?'<b class="neg">API klíč nesedí – obchody se neimportují, přeinstaluj konektor</b>':'API klíč sedí');
  }
  if(status.rejectedActive&&!status.keyMismatch)parts.push('<b class="neg">aplikace odmítá zprávy konektoru (neplatný API klíč)</b>');
+ if(status.needsCompile)parts.push(`<b class="neg">${esc(connectorCompileText(status))}</b>`);
  if(ntUpdateNoticeAction(status)==='notice')parts.push(`<b class="neutral">NinjaTrader aktualizován z ${esc(status.ntSeenVersion)} – přeinstaluj konektor</b>`);
  return parts.join(' · ');
 }
@@ -10378,6 +10420,7 @@ function renderNinjaConnectorState(status){
 }
 let connectorNoticeRunning=false;
 let connectorKeyNoticeShown=false;
+let connectorCompileNoticeShown=false;
 let ntNoticeDismissedFor='';
 function waitForNoOpenModal(){
  return new Promise(resolve=>{
@@ -10401,13 +10444,20 @@ async function maybeShowConnectorNotice(){
   renderNinjaConnectorState(status);
   if(!status)return;
   if(ntUpdateNoticeAction(status)==='record')await window.desktopAPI.captureAckNinjaTraderVersion?.(status.ntVersion);
-  const kind=connectorNoticeKind(status,seen,{keyNoticeShown:connectorKeyNoticeShown,ntNoticeDismissed:ntNoticeDismissedFor===status.ntVersion});
+  const kind=connectorNoticeKind(status,seen,{keyNoticeShown:connectorKeyNoticeShown,ntNoticeDismissed:ntNoticeDismissedFor===status.ntVersion,compileNoticeShown:connectorCompileNoticeShown});
   if(!kind)return;
   // Nevyskočí přes rozdělanou práci (formulář obchodu, jiné potvrzení) –
   // počká, až žádné okno otevřené není.
   await waitForNoOpenModal();
   const after='\n\nPo přeinstalaci otevři v NinjaTraderu NinjaScript Editor a stiskni F5.';
   let ok=false;
+  if(kind==='compile'){
+   connectorCompileNoticeShown=true;
+   // Nic se neinstaluje – soubor už je správný.
+   await showConfirm(connectorCompileText(status)+'\n\nDo té doby nefungují novinky konektoru, např. pohyb ceny po výstupu z ticků (doplní se jen odhad ze svíček). Kompiluj bez otevřené pozice.',
+    {title:'NinjaTrader 8 konektor – chybí kompilace',ok:'Rozumím',cancel:'Zavřít'});
+   return;
+  }
   if(kind==='key'){
    connectorKeyNoticeShown=true;
    ok=await showConfirm('Konektor v NinjaTraderu posílá jiný API klíč než aplikace. Aplikace jeho zprávy odmítá a obchody se do deníku NEIMPORTUJÍ.'+after+'\n\nObchody, které mezitím proběhly, doplň přes Integrace → „Ruční import z NT8…“.',
@@ -10428,6 +10478,9 @@ async function maybeShowConnectorNotice(){
  }catch(e){console.error('connector notice',e)}
  finally{connectorNoticeRunning=false}
 }
+// NT8 se spustil nebo po F5 běží jiná verze konektoru. Před přihlášením
+// (hodinová kontrola ještě neběží) se nic neukazuje.
+window.desktopAPI?.onMarketConnector?.(()=>{if(connectorNoticeTimer)void maybeShowConnectorNotice()});
 async function refreshNinjaConnectorState(){
  try{renderNinjaConnectorState(await window.desktopAPI?.captureNinjaConnectorStatus?.())}catch(e){console.error('connector state',e)}
 }

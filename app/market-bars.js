@@ -160,6 +160,16 @@
       return out;
     }
 
+    // Požadavky, kterým už čas vypršel (notBefore) a pořád čekají na konektor.
+    function due(type) {
+      return items.filter(it => it.type === type && it.state === 'pending' && it.notBefore <= now());
+    }
+
+    // Byl už požadavek na exekuci v tomhle běhu aplikace zařazený (i neúspěšně)?
+    function known(type, executionId) {
+      return items.some(it => it.type === type && it.executionId === String(executionId) && it.state !== 'cancelled');
+    }
+
     function done(id, ok, error) {
       const it = items.find(x => x.id === id);
       if (!it || !active(it)) return null;
@@ -187,7 +197,7 @@
 
     function get(id) { return items.find(x => x.id === id) || null; }
 
-    return { enqueue, take, done, cancelBatch, progress, get };
+    return { enqueue, take, due, known, done, cancelBatch, progress, get };
   }
 
   // Den YYYY-MM-DD → čas uvnitř seance (poledne místního dne) pro konektor.
