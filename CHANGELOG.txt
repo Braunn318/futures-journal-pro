@@ -2,6 +2,11 @@
 
 All notable changes are logged here (one file, newest first).
 
+## 4.8.111 - 2026-12-18
+- Added (test.1): Historie trhu – samostatný modul, výchozí vypnutý (Nastavení → Hladiny a data trhu → Data z NinjaTraderu → „Historie trhu“, potřebuje ukládání svíček dne). Stáhne zvolené celé dny (kořeny, posledních N obchodních dní nebo od–do) s deltou a VPOC každé minutové svíčky a s profilem, deltou a VPOC každé 30min svíčky pro Backtest Lab. Stahuje se jen po stisku „Stáhnout“, po jednom dni s pauzou, jde pozastavit a po restartu pokračuje; požadavky z obchodů mají vždy přednost. Stav je vidět po dnech, dny bez seance si modul pamatuje.
+- Added (test.1): Konektor NT8 verze 12 (aplikace ho chce jen se zapnutou Historií trhu; po přeinstalaci F5 v NinjaScript Editoru). Historii posílá jen na živém připojení, v Playbacku ji odmítne. Jen čte. Delta = tick rule od začátku seance, stejně jako snímek trhu. Svíčka, kterou ticky nepokrývají, má deltu a VPOC prázdné – nic se neodhaduje.
+- Changed (test.1): soubor dne (market/<kořen>/<den>.json) s deltou má verzi 2 (navíc bars30m, tickSize, ticksComplete). Soubor s deltou nahradí soubor bez ní, naopak nikdy. Bez Historie trhu se soubory ani export nemění.
+
 ## 4.8.110 - 2026-12-13
 - Fixed (test.6): Ticky po výstupu se nedoplňovaly, když v NinjaTraderu běžela starší kompilace konektoru, než je nainstalovaný soubor (po přeinstalaci chybělo F5 v NinjaScript Editoru). Aplikace teď porovnává i verzi, která v NT8 opravdu běží, a řekne to: okno po spuštění NT8, stav konektoru v Integraci a Nastavení → Data trhu. Než se konektor zkompiluje, doplní se po skončení okna aspoň odhad ze svíček dne.
 - Fixed (test.6): pohyb po výstupu se po restartu aplikace dožene sám (obchody posledních 14 dnů bez ticků), odhad ze svíček se později nahradí přesnými ticky (ruční hodnoty nikdy) a doplní se i obchody deníku, který nebyl otevřený, když data přišla. Zpětné doplnění měří od přesného času výstupu, ne od začátku minuty.
