@@ -259,6 +259,43 @@ ipcMain.handle('data:getLocation', async () => {
     return { ok: false, error: error.message };
   }
 });
+// ---------- Obnovení zapomenutého hesla (4.8.111-test.2) ----------
+// Heslo je jen otisk v localStorage rendereru. Kdo vloží prázdný soubor
+// reset-hesla.txt do složky dat (nebo do userData), má přístup k souborům
+// počítače – appka pak při startu smaže JEN otisk hesla a nabídne nové.
+// Soubor se maže až po smazání otisku (auth:ackReset). Z přihlašovací
+// obrazovky se soubor nikdy nevytváří.
+const PASSWORD_RESET_FILE = 'reset-hesla.txt';
+function passwordResetDirs(userDataDir, dataDir) {
+  const dirs = [userDataDir];
+  if (dataDir && path.resolve(dataDir) !== path.resolve(userDataDir)) dirs.push(dataDir);
+  return dirs;
+}
+function passwordResetFiles() {
+  let dataDir = null;
+  try { dataDir = resolveDataDir(); } catch { dataDir = null; }
+  return passwordResetDirs(app.getPath('userData'), dataDir)
+    .map(dir => path.join(dir, PASSWORD_RESET_FILE))
+    .filter(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
+}
+ipcMain.handle('auth:resetRequested', () => ({ requested: passwordResetFiles().length > 0 }));
+ipcMain.handle('auth:ackReset', () => {
+  const files = passwordResetFiles();
+  const failed = [];
+  for (const file of files) { try { fs.unlinkSync(file); } catch (error) { failed.push(file); logError('auth:ackReset', error); } }
+  return { ok: failed.length === 0, removed: files.length - failed.length, failed };
+});
+ipcMain.handle('auth:openResetFolder', async () => {
+  let dir;
+  try { dir = resolveDataDir(); } catch { dir = app.getPath('userData'); }
+  const error = await shell.openPath(dir);
+  return { ok: !error, path: dir, file: PASSWORD_RESET_FILE, error: error || null };
+});
+ipcMain.handle('auth:resetFolder', () => {
+  let dir;
+  try { dir = resolveDataDir(); } catch { dir = app.getPath('userData'); }
+  return { path: dir, file: PASSWORD_RESET_FILE };
+});
 // ---------- Složka dat zmizela za běhu ----------
 // Hlídá se každých 5 s a hned při prvním neúspěšném resolveDataDir. Zmizení:
 // protokol, banner v rendereru, upozornění (Zkusit znovu / Vybrat složku… /

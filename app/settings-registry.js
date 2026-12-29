@@ -33,7 +33,7 @@
   // scope: 'app' = celá aplikace, 'journal' = tento deník, 'mixed' = podle řádku.
   const GROUPS = Object.freeze([
     { id: 'journals', section: 'general', title: 'Deníky', desc: 'Které deníky se ukazují a co Přehled účtu ukáže po spuštění.', scope: 'app' },
-    { id: 'security', section: 'general', title: 'Přihlášení a heslo', desc: 'Heslo aplikace a okamžité zamknutí.', scope: 'app' },
+    { id: 'security', section: 'general', title: 'Přihlášení a heslo', desc: 'Heslo aplikace, jeho vypnutí, obnovení zapomenutého hesla a okamžité zamknutí.', scope: 'app' },
 
     { id: 'distanceUnit', section: 'display', title: 'Jednotka vzdáleností', desc: 'Ticky nebo body v celé aplikaci – stejný přepínač je v horní liště.', scope: 'app' },
     { id: 'theme', section: 'display', title: 'Motiv a barvy', desc: 'Tmavý, světlý nebo vlastní motiv.', scope: 'app' },
@@ -99,6 +99,7 @@
     { id: 'journalVisibility', group: 'journals', name: 'Zobrazené deníky', desc: 'Skrýt nebo zobrazit deník; data zůstanou.', old: 'Obecné → Deníky', ids: ['journalVisibilityList'] },
     { id: 'password', group: 'security', name: 'Změnit heslo', desc: 'Heslo pro přihlášení do aplikace.', old: 'Obecné → Zabezpečení aplikace', ids: ['changePassword'] },
     { id: 'lock', group: 'security', name: 'Zamknout aplikaci', desc: 'Okamžitě zamkne, vyžádá heslo.', old: 'Obecné → Zabezpečení aplikace', ids: ['lockApp'] },
+    { id: 'passwordOff', group: 'security', name: 'Vypnout / zapnout heslo', desc: 'Bez hesla se aplikace otevře bez přihlášení; vypnutí chce současné heslo. Zapomenuté heslo obnoví soubor reset-hesla.txt ve složce dat.', old: 'nové (4.8.111)', ids: ['togglePassword'] },
 
     // 2 Vzhled a zobrazení
     { id: 'distanceUnit', group: 'distanceUnit', name: 'Jednotka vzdáleností (ticky / body)', desc: 'Jak se ukazují SL, MFE / MAE a vzdálenosti hladin.', old: P + ' → Jednotka vzdáleností', ids: ['distanceUnitSelect'] },

@@ -496,6 +496,11 @@ textarea{min-height:100px;resize:vertical}.formgrid{display:grid;grid-template-c
 .login-card img{width:120px;height:120px;border-radius:24px;object-fit:cover;border:2px solid var(--orange);margin-bottom:14px}
 .login-card h1{font-size:26px}.login-card input{width:100%;margin-top:12px;position:relative;z-index:3;pointer-events:auto;user-select:text;-webkit-user-select:text;cursor:text;background:var(--input-bg);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px}
 .login-error{color:var(--red);min-height:22px;margin-top:8px;font-size:13px}
+.login-forgot{display:inline-block;margin-top:12px;font-size:13px;color:var(--muted);background:none;border:0;cursor:pointer;text-decoration:underline}
+.login-forgot-help{margin-top:12px;text-align:left;font-size:13px;line-height:1.5;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--input-bg)}
+.login-forgot-help.hidden{display:none}.login-forgot-help ol{margin:6px 0 8px 18px;padding:0}
+[data-card="security"] .btn:disabled{opacity:.4;cursor:default}
+.login-forgot-path{font-family:monospace;font-size:12px;word-break:break-all;color:var(--text)}
 @media(max-width:700px){.hero-banner{height:180px}.hero-title{font-size:28px}}
 
 
@@ -635,6 +640,17 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
     <input type="password" id="loginPassword2" placeholder="Zopakuj heslo" autocomplete="new-password" style="display:none" tabindex="2">
     <div class="login-error" id="loginError"></div>
     <button class="btn primary" id="loginButton" type="button" tabindex="3" style="width:100%;position:relative;z-index:3;pointer-events:auto">Přihlásit se</button>
+    <button class="login-forgot" id="loginForgotLink" type="button" tabindex="4">Zapomenuté heslo?</button>
+    <div class="login-forgot-help hidden" id="loginForgotHelp">
+      <b>Obnovení hesla</b> – data deníku zůstanou beze změny:
+      <ol>
+        <li>Zavři aplikaci (i z ikony u hodin).</li>
+        <li>Do složky dat vlož prázdný soubor <b>reset-hesla.txt</b>.</li>
+        <li>Spusť aplikaci znovu a nastav si nové heslo. Soubor se pak sám smaže.</li>
+      </ol>
+      <div class="login-forgot-path" id="loginForgotPath"></div>
+      <button class="btn" id="loginForgotOpen" type="button" style="margin-top:10px">Otevřít složku dat</button>
+    </div>
   </div>
 </div>
 
@@ -1033,9 +1049,11 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
         </details>
 <details class="card settings-card" data-card="security">
           <summary><svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Zabezpečení aplikace</h3></summary>
-          <p class="sub">Při prvním spuštění si nastavíš vlastní heslo.</p>
+          <p class="sub">Při prvním spuštění si nastavíš vlastní heslo. Zapomenuté heslo obnovíš souborem <b>reset-hesla.txt</b> ve složce dat (návod je na přihlašovací obrazovce pod „Zapomenuté heslo?“) – data deníku se tím nemění.</p>
+          <p class="sub" id="passwordStateNote"></p>
           <button class="btn" id="changePassword">Změnit heslo</button>
           <button class="btn" id="lockApp" style="margin-left:8px">🔒 Zamknout aplikaci</button>
+          <button class="btn" id="togglePassword" style="margin-left:8px">Vypnout heslo</button>
         </details>
         </div>
       </div>
@@ -1695,6 +1713,21 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
       <button class="btn" id="cancelChangePassword">Zrušit</button>
       <button class="btn primary" id="confirmChangePassword">Uložit nové heslo</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="passwordToggleModal">
+  <div class="modalbox" style="max-width:440px">
+    <div class="modalhead"><h2 id="ptTitle">Vypnout heslo</h2><button class="icon" id="closePasswordToggleModal">✕</button></div>
+    <p class="sub" id="ptSub"></p>
+    <div class="field" id="ptCurrentRow"><label>Současné heslo</label><input type="password" id="ptCurrent" autocomplete="current-password"></div>
+    <div class="field" id="ptNewRow" style="margin-top:12px"><label>Nové heslo (alespoň 4 znaky)</label><input type="password" id="ptNew" autocomplete="new-password"></div>
+    <div class="field" id="ptNew2Row" style="margin-top:12px"><label>Zopakuj nové heslo</label><input type="password" id="ptNew2" autocomplete="new-password"></div>
+    <div id="passwordToggleError" class="alert red"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      <button class="btn" id="cancelPasswordToggle">Zrušit</button>
+      <button class="btn primary" id="confirmPasswordToggle">Vypnout heslo</button>
     </div>
   </div>
 </div>
@@ -8951,8 +8984,55 @@ $('confirmChangePassword').onclick=async()=>{
 [$('cpCurrent'),$('cpNew'),$('cpNew2')].forEach(el=>{if(el)el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('confirmChangePassword').click()}})});
 if($('lockApp'))$('lockApp').onclick=()=>{
  if(!window.FJAuth){showToast('Zamknutí není v tomto prostředí dostupné.');return}
- window.FJAuth.lock();
+ if(!window.FJAuth.lock())showToast('Heslo je vypnuté – aplikaci nejde zamknout. Zapni heslo.');
 };
+// Vypnutí / zapnutí hesla (4.8.111-test.2). Vypnutí jen se současným heslem,
+// otisk se smaže (FJAuth.disable). Zapnutí = nové heslo (FJAuth.enable).
+function renderPasswordState(){
+ const auth=window.FJAuth;if(!auth||!$('togglePassword'))return;
+ const off=auth.isDisabled(), has=auth.hasPassword();
+ $('togglePassword').textContent=has?'Vypnout heslo':'Zapnout heslo';
+ $('changePassword').disabled=!has;$('lockApp').disabled=!has;
+ $('passwordStateNote').textContent=off?'Heslo je vypnuté – aplikace se otevře bez přihlášení. „Změnit heslo“ a „Zamknout“ jdou až se zapnutým heslem.':(has?'':'Heslo není nastavené.');
+}
+let passwordToggleMode='disable';
+function closePasswordToggleModal(){$('passwordToggleModal').classList.remove('open')}
+if($('togglePassword'))$('togglePassword').onclick=()=>{
+ if(!window.FJAuth){showToast('Heslo není v tomto prostředí dostupné.');return}
+ passwordToggleMode=window.FJAuth.hasPassword()?'disable':'enable';
+ const dis=passwordToggleMode==='disable';
+ $('ptTitle').textContent=dis?'Vypnout heslo':'Zapnout heslo';
+ $('ptSub').textContent=dis?'Aplikace se pak otevře bez přihlášení. Data deníku se nemění; heslo jde kdykoli zapnout znovu.':'Aplikace bude při spuštění chtít toto heslo.';
+ $('confirmPasswordToggle').textContent=dis?'Vypnout heslo':'Zapnout heslo';
+ $('ptCurrentRow').style.display=dis?'':'none';$('ptNewRow').style.display=dis?'none':'';$('ptNew2Row').style.display=dis?'none':'';
+ $('ptCurrent').value='';$('ptNew').value='';$('ptNew2').value='';
+ $('passwordToggleError').textContent='';$('passwordToggleError').classList.remove('show');
+ $('passwordToggleModal').classList.add('open');
+ setTimeout(()=>(dis?$('ptCurrent'):$('ptNew')).focus(),30);
+};
+$('closePasswordToggleModal').onclick=closePasswordToggleModal;
+$('cancelPasswordToggle').onclick=closePasswordToggleModal;
+$('passwordToggleModal').onclick=e=>{if(e.target===$('passwordToggleModal'))closePasswordToggleModal()};
+$('confirmPasswordToggle').onclick=async()=>{
+ const err=$('passwordToggleError');
+ err.textContent='';err.classList.remove('show');
+ try{
+  if(!window.FJAuth)throw new Error('Heslo není v tomto prostředí dostupné.');
+  let res;
+  if(passwordToggleMode==='disable')res=await window.FJAuth.disable($('ptCurrent').value);
+  else{
+   if($('ptNew').value!==$('ptNew2').value)throw new Error('Hesla se neshodují.');
+   res=await window.FJAuth.enable($('ptNew').value);
+  }
+  if(!res?.ok)throw new Error(res?.error||'Nepodařilo se.');
+  closePasswordToggleModal();renderPasswordState();
+  showToast(passwordToggleMode==='disable'?'Heslo je vypnuté.':'Heslo je zapnuté.');
+ }catch(e){err.textContent=e?.message||String(e);err.classList.add('show')}
+};
+[$('ptCurrent'),$('ptNew'),$('ptNew2')].forEach(el=>{if(el)el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('confirmPasswordToggle').click()}})});
+renderPasswordState();
+// login.js se načítá až po tomhle skriptu – stav se vykreslí i po přihlášení.
+window.addEventListener('journal:authenticated',renderPasswordState);
 $('saveRiskSettings').onclick=async()=>{
  const num=id=>{const v=$(id).value;return v===''?0:Math.abs(Number(v))||0};
  await persistSettings({risk:{
