@@ -266,6 +266,11 @@ ipcMain.handle('data:getLocation', async () => {
 // Soubor se maže až po smazání otisku (auth:ackReset). Z přihlašovací
 // obrazovky se soubor nikdy nevytváří.
 const PASSWORD_RESET_FILE = 'reset-hesla.txt';
+// Windows skrývá přípony: „reset-hesla.txt“ vytvořený v Průzkumníku je často
+// reset-hesla.txt.txt. Proto se bere i bez přípony, s víc .txt a velkými písmeny
+// (4.8.112 – u uživatele 2026-12-30 obnovení „nefungovalo“).
+const PASSWORD_RESET_NAME_RE = /^reset[-_ ]?hesla(\.txt)*$/i;
+function isPasswordResetName(name) { return PASSWORD_RESET_NAME_RE.test(String(name || '').trim()); }
 function passwordResetDirs(userDataDir, dataDir) {
   const dirs = [userDataDir];
   if (dataDir && path.resolve(dataDir) !== path.resolve(userDataDir)) dirs.push(dataDir);
@@ -274,9 +279,17 @@ function passwordResetDirs(userDataDir, dataDir) {
 function passwordResetFiles() {
   let dataDir = null;
   try { dataDir = resolveDataDir(); } catch { dataDir = null; }
-  return passwordResetDirs(app.getPath('userData'), dataDir)
-    .map(dir => path.join(dir, PASSWORD_RESET_FILE))
-    .filter(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
+  const files = [];
+  for (const dir of passwordResetDirs(app.getPath('userData'), dataDir)) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      if (!isPasswordResetName(name)) continue;
+      const file = path.join(dir, name);
+      try { if (fs.statSync(file).isFile()) files.push(file); } catch { /* zmizel mezitím */ }
+    }
+  }
+  return files;
 }
 ipcMain.handle('auth:resetRequested', () => ({ requested: passwordResetFiles().length > 0 }));
 ipcMain.handle('auth:ackReset', () => {
@@ -294,7 +307,7 @@ ipcMain.handle('auth:openResetFolder', async () => {
 ipcMain.handle('auth:resetFolder', () => {
   let dir;
   try { dir = resolveDataDir(); } catch { dir = app.getPath('userData'); }
-  return { path: dir, file: PASSWORD_RESET_FILE };
+  return { path: dir, file: PASSWORD_RESET_FILE, userData: app.getPath('userData') };
 });
 // ---------- Složka dat zmizela za běhu ----------
 // Hlídá se každých 5 s a hned při prvním neúspěšném resolveDataDir. Zmizení:

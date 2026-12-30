@@ -8,6 +8,9 @@
   // při vypnutí maže; příznak platí jen, dokud žádný otisk není.
   const DISABLED_KEY = 'FuturesJournal_passwordDisabled';
   const RESET_FILE = 'reset-hesla.txt';
+  const RESET_WATCH_MS = 5000;
+  const RESET_NOTE = 'Heslo bylo obnoveno (soubor reset-hesla.txt). Nastav si nové heslo – data deníku zůstala beze změny.';
+  const resetWatch = { timer: null, busy: false, bound: false };
   const byId = (id) => document.getElementById(id);
 
   async function sha256(value) {
@@ -105,6 +108,7 @@
     const overlay = byId('loginOverlay');
     if (!overlay) return;
     overlay.classList.add('hidden');
+    stopResetWatch();
     try { sessionStorage.setItem(SESSION_AUTH_KEY, '1'); } catch (e) { /* ignore */ }
     window.dispatchEvent(new CustomEvent('journal:authenticated'));
   }
@@ -132,6 +136,7 @@
     const help = byId('loginForgotHelp');
     if (help) help.classList.add('hidden');
     setError('');
+    if (setup) stopResetWatch(); else startResetWatch();
     requestAnimationFrame(() => {
       password.focus();
       password.click();
@@ -163,6 +168,61 @@
     authenticate();
   }
 
+  // Obnovení za běhu (4.8.112): aplikace po zavření okna běží dál v tray a
+  // startuje s Windows na pozadí – přihlašovací obrazovka se tedy nenačte
+  // znovu a kontrola jen při startu soubor nikdy neuvidí. Dokud čeká na heslo,
+  // ptá se proto znovu při návratu do okna a každých 5 s.
+  function loginWaiting() {
+    const overlay = byId('loginOverlay');
+    const button = byId('loginButton');
+    return !!overlay && !overlay.classList.contains('hidden') && button?.dataset.mode === 'login';
+  }
+
+  async function checkResetLive() {
+    if (resetWatch.busy || !loginWaiting()) return false;
+    resetWatch.busy = true;
+    try {
+      if (await consumeResetRequest()) {
+        setMode(true, RESET_NOTE);
+        return true;
+      }
+      const status = byId('loginForgotStatus');
+      if (status) status.textContent = 'Soubor zatím nenalezen – jakmile ho vložíš, obrazovka to do pár sekund pozná sama.';
+      return false;
+    } finally { resetWatch.busy = false; }
+  }
+
+  function startResetWatch() {
+    if (!globalThis.desktopAPI?.authResetRequested) return;
+    if (!resetWatch.bound) {
+      resetWatch.bound = true;
+      try { window.addEventListener?.('focus', () => { void checkResetLive(); }); } catch (e) { /* ignore */ }
+      try { document.addEventListener?.('visibilitychange', () => { if (!document.hidden) void checkResetLive(); }); } catch (e) { /* ignore */ }
+    }
+    if (!resetWatch.timer && typeof setInterval === 'function') resetWatch.timer = setInterval(() => { void checkResetLive(); }, RESET_WATCH_MS);
+  }
+
+  function stopResetWatch() {
+    if (resetWatch.timer) { clearInterval(resetWatch.timer); resetWatch.timer = null; }
+  }
+
+  function resetCommand(dir) {
+    return `New-Item -ItemType File -Force -Path "${dir}\\${RESET_FILE}"`;
+  }
+
+  async function copyResetCommand() {
+    const api = globalThis.desktopAPI;
+    let dir = '';
+    try { dir = (await api?.authResetFolder?.())?.userData || ''; } catch (e) { dir = ''; }
+    const cmd = resetCommand(dir || '$env:APPDATA\\Futures Journal PRO');
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setError('');
+      const status = byId('loginForgotStatus');
+      if (status) status.textContent = 'Příkaz zkopírován. Win+R → powershell → vlož (pravé tlačítko) → Enter.';
+    } catch (e) { setError('Kopírování se nepodařilo. Příkaz: ' + cmd); }
+  }
+
   // „Zapomenuté heslo?“: jen návod a otevření složky. Soubor reset-hesla.txt
   // z přihlašovací obrazovky NIKDY nevytváříme – jinak by heslo obešel kdokoli.
   async function toggleForgotHelp() {
@@ -177,6 +237,7 @@
         pathEl.textContent = info?.path ? `${info.path}\\${info.file || RESET_FILE}` : '';
       } catch (e) { pathEl.textContent = ''; }
     }
+    if (!help.classList.contains('hidden')) void checkResetLive();
   }
 
   async function openForgotFolder() {
@@ -210,9 +271,11 @@
     if (forgot) forgot.onclick = (event) => { event.preventDefault(); void toggleForgotHelp(); };
     const openFolder = byId('loginForgotOpen');
     if (openFolder) openFolder.onclick = (event) => { event.preventDefault(); void openForgotFolder(); };
+    const copyCmd = byId('loginForgotCopy');
+    if (copyCmd) copyCmd.onclick = (event) => { event.preventDefault(); void copyResetCommand(); };
 
     if (await consumeResetRequest()) {
-      setMode(true, 'Heslo bylo obnoveno (soubor reset-hesla.txt). Nastav si nové heslo – data deníku zůstala beze změny.');
+      setMode(true, RESET_NOTE);
       return;
     }
 

@@ -500,6 +500,7 @@ textarea{min-height:100px;resize:vertical}.formgrid{display:grid;grid-template-c
 .login-forgot-help{margin-top:12px;text-align:left;font-size:13px;line-height:1.5;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--input-bg)}
 .login-forgot-help.hidden{display:none}.login-forgot-help ol{margin:6px 0 8px 18px;padding:0}
 [data-card="security"] .btn:disabled{opacity:.4;cursor:default}
+.login-forgot-status{margin-top:6px;font-size:12px;color:var(--muted)}
 .login-forgot-path{font-family:monospace;font-size:12px;word-break:break-all;color:var(--text)}
 @media(max-width:700px){.hero-banner{height:180px}.hero-title{font-size:28px}}
 
@@ -644,11 +645,13 @@ body{font-family:Inter,Segoe UI,Arial,sans-serif}
     <div class="login-forgot-help hidden" id="loginForgotHelp">
       <b>Obnovení hesla</b> – data deníku zůstanou beze změny:
       <ol>
-        <li>Zavři aplikaci (i z ikony u hodin).</li>
-        <li>Do složky dat vlož prázdný soubor <b>reset-hesla.txt</b>.</li>
-        <li>Spusť aplikaci znovu a nastav si nové heslo. Soubor se pak sám smaže.</li>
+        <li>Do složky dat vlož prázdný soubor <b>reset-hesla.txt</b> (cesta níže). Nejjistější je „Zkopírovat příkaz“ → Win+R → <b>powershell</b> → vložit → Enter.</li>
+        <li>Nech tuhle obrazovku otevřenou – soubor do pár sekund pozná sama a nabídne nové heslo. Soubor se pak sám smaže.</li>
+        <li>Když se nic nestane: pravým tlačítkem na ikonu aplikace u hodin → <b>Ukončit aplikaci a záznam</b> a spusť ji znovu. Zavření okna křížkem aplikaci neukončí.</li>
       </ol>
       <div class="login-forgot-path" id="loginForgotPath"></div>
+      <div class="login-forgot-status" id="loginForgotStatus"></div>
+      <button class="btn" id="loginForgotCopy" type="button" style="margin-top:10px">Zkopírovat příkaz</button>
       <button class="btn" id="loginForgotOpen" type="button" style="margin-top:10px">Otevřít složku dat</button>
     </div>
   </div>

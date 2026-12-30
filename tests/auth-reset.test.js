@@ -34,28 +34,34 @@ function element(id) {
 }
 
 async function boot({ storage = {}, resetRequested = false, ackFails = false } = {}) {
-  const ids = ['loginOverlay', 'loginPassword', 'loginPassword2', 'loginHint', 'loginButton', 'loginError', 'loginForgotLink', 'loginForgotHelp', 'loginForgotPath', 'loginForgotOpen'];
+  const ids = ['loginOverlay', 'loginPassword', 'loginPassword2', 'loginHint', 'loginButton', 'loginError', 'loginForgotLink', 'loginForgotHelp', 'loginForgotPath', 'loginForgotOpen', 'loginForgotStatus', 'loginForgotCopy'];
   const els = Object.fromEntries(ids.map(id => [id, element(id)]));
   const localStorage = makeStorage(storage);
   const calls = [];
   const events = [];
   const desktopAPI = {
-    authResetRequested: async () => { calls.push(['requested', localStorage.getItem(PASSWORD_KEY)]); return { requested: resetRequested }; },
+    authResetRequested: async () => { calls.push(['requested', localStorage.getItem(PASSWORD_KEY)]); const n = calls.filter(c => c[0] === 'requested').length; return { requested: typeof resetRequested === 'function' ? resetRequested(n) : resetRequested }; },
     authAckReset: async () => { calls.push(['ack', localStorage.getItem(PASSWORD_KEY)]); if (ackFails) throw new Error('locked'); return { ok: true }; },
     authResetFolder: async () => ({ path: 'C:\\data', file: 'reset-hesla.txt' }),
     authOpenResetFolder: async () => ({ ok: true })
   };
-  const window = { dispatchEvent: e => events.push(e.type) };
+  const timers = [];
+  const listeners = {};
+  const window = { dispatchEvent: e => events.push(e.type), addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); } };
   const ctx = vm.createContext({
     window, localStorage, sessionStorage: makeStorage(), desktopAPI,
     document: { readyState: 'complete', getElementById: id => els[id] || null, addEventListener() {} },
     crypto: webcrypto, TextEncoder, CustomEvent: class { constructor(type) { this.type = type; } },
-    requestAnimationFrame: () => {}
+    requestAnimationFrame: () => {},
+    setInterval: (f) => { timers.push(f); return timers.length; },
+    clearInterval: (id) => { timers[id - 1] = null; }
   });
   ctx.globalThis = ctx;
   vm.runInContext(LOGIN_SRC, ctx, { filename: 'login.js' });
   await new Promise(r => setTimeout(r, 20));
-  return { els, localStorage, calls, events, auth: window.FJAuth };
+  const tick = async () => { for (const f of timers) if (f) f(); await new Promise(r => setTimeout(r, 20)); };
+  const activeTimers = () => timers.filter(Boolean).length;
+  return { els, localStorage, calls, events, auth: window.FJAuth, tick, activeTimers, listeners };
 }
 
 test('obnovení souborem smaže jen klíče hesla a soubor potvrdí až potom', async () => {
@@ -125,4 +131,40 @@ test('main.js: soubor se hledá v userData a ve složce dat (bez duplicit)', () 
   assert.deepEqual([...passwordResetDirs('C:\\u', 'C:\\u')], ['C:\\u']);
   assert.deepEqual([...passwordResetDirs('C:\\u', 'E:\\data')], ['C:\\u', 'E:\\data']);
   assert.match(readRepoFile('main.js'), /const PASSWORD_RESET_FILE = 'reset-hesla\.txt'/);
+});
+
+test('soubor vložený za běhu se pozná bez restartu (aplikace běží v tray)', async () => {
+  const app = await boot({ storage: { [PASSWORD_KEY]: 'abc', FuturesJournal_profiles: '[{"id":"a"}]' }, resetRequested: n => n >= 3 });
+  assert.equal(app.els.loginButton.dataset.mode, 'login');
+  assert.equal(app.activeTimers(), 1, 'na přihlašovací obrazovce se hlídá');
+  assert.ok(app.listeners.focus?.length, 'i při návratu do okna');
+  await app.tick();
+  assert.equal(app.els.loginButton.dataset.mode, 'login');
+  await app.tick();
+  assert.equal(app.els.loginButton.dataset.mode, 'setup');
+  assert.match(app.els.loginHint.textContent, /obnoveno/);
+  assert.equal(app.localStorage.getItem(PASSWORD_KEY), null);
+  assert.equal(app.localStorage.getItem('FuturesJournal_profiles'), '[{"id":"a"}]');
+  assert.equal(app.activeTimers(), 0, 'v nastavení nového hesla se už nehlídá');
+});
+
+test('po přihlášení se soubor už nehledá', async () => {
+  const first = await boot();
+  await first.auth.setPassword('tajne1');
+  const app = await boot({ storage: Object.fromEntries(first.localStorage.map) });
+  app.els.loginPassword.value = 'tajne1';
+  app.els.loginButton.onclick({ preventDefault() {} });
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(app.events, ['journal:authenticated']);
+  assert.equal(app.activeTimers(), 0);
+  const before = app.calls.length;
+  for (const f of app.listeners.focus || []) f();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(app.calls.length, before);
+});
+
+test('main.js: název souboru i se skrytou příponou', () => {
+  const { isPasswordResetName } = loadFromSource(readRepoFile('main.js'), ['PASSWORD_RESET_NAME_RE', 'isPasswordResetName']);
+  for (const ok of ['reset-hesla.txt', 'reset-hesla.txt.txt', 'reset-hesla', 'RESET-HESLA.TXT', 'reset_hesla.txt', 'reset hesla.txt', ' reset-hesla.txt ']) assert.equal(isPasswordResetName(ok), true, ok);
+  for (const no of ['reset-hesla-stare.txt', 'reset-hesla.docx', 'xreset-hesla.txt', 'heslo.txt', '']) assert.equal(isPasswordResetName(no), false, no);
 });
