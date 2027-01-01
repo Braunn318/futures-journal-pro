@@ -3,6 +3,7 @@
 All notable changes are logged here (one file, newest first).
 
 ## 4.8.112 - 2026-12-30
+- Added (test.2): Kompaktní seznam Deníku ukazuje komentář obchodu – sloupec „Komentář“ na konci řádku, dlouhý text zkrácený (…), celý při najetí myší. Futures i swing; skrytá karta Komentáře (Přizpůsobení) schová i tento sloupec.
 - Fixed (test.1): Obnovení zapomenutého hesla souborem reset-hesla.txt nefungovalo, když aplikace dál běžela v pozadí (zavření okna křížkem ji jen schová k hodinám a s Windows se spouští sama) – přihlašovací obrazovka soubor hledala jen při prvním načtení. Teď ho hledá i za běhu (každých 5 s a při návratu do okna), takže stačí soubor vložit a počkat.
 - Fixed (test.1): Soubor se pozná i se skrytou příponou Windows (reset-hesla.txt.txt), bez přípony a s velkými písmeny.
 - Added (test.1): Návod „Zapomenuté heslo?“ má tlačítko „Zkopírovat příkaz“ (PowerShell příkaz, který soubor vytvoří na správném místě) a ukazuje, jestli soubor zatím nenašel. Upozorňuje, že aplikaci ukončí jen „Ukončit aplikaci a záznam“ z ikony u hodin.

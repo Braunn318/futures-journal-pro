@@ -245,6 +245,8 @@ body.swing-journal #journal [data-toolbar-row="actions"]{flex:1 1 auto}
 .compact-trades .c-sel{width:24px;padding-right:0}
 .compact-trades .c-num{text-align:right}
 .compact-trades .pill{font-size:10px;padding:1px 7px}
+.compact-trades .c-comment{color:var(--text2)}
+.compact-trades .c-comment span{display:inline-block;max-width:320px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 .compact-trades tr.c-setup td,.compact-trades tr.c-hypo td,.compact-trades tr.skip-live td{opacity:.62}
 .trade-select-wrap{display:flex;align-items:center;margin-right:4px}
 .trade-select{width:17px;height:17px;cursor:pointer}
@@ -5862,6 +5864,12 @@ function compactTableHTML(cols,rows){
  }).join('');
  return `<div class="compact-trades-wrap"><table class="compact-trades"><thead><tr>${cols.map(c=>`<th class="${c.cls||''}">${c.label}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
+// Buňka komentáře (futures i swing): jeden řádek (zalomení → „ · “), oříznutí dělá CSS .c-comment,
+// celý původní text v tooltipu.
+function compactCommentCell(text){
+ const s=String(text??'').trim();if(!s)return '';
+ return `<span title="${esc(s)}">${esc(s.split(/\r?\n+/).map(x=>x.trim()).filter(Boolean).join(' · '))}</span>`;
+}
 // Klik na řádek (mimo zaškrtávátko a tlačítka) otevře obchod k úpravě.
 function wireCompactRows(root,open){
  root.querySelectorAll('.compact-trades tbody tr[data-compact-id]').forEach(tr=>tr.onclick=e=>{
@@ -5871,7 +5879,9 @@ function wireCompactRows(root,open){
 }
 function futuresCompactHTML(groups){
  const psychOn=tradeCardShown('psych');
- const cols=[{label:'',cls:'c-sel'},{label:'Vstup',cls:'c-time'},{label:'Výstup',cls:'c-time'},{label:'Instrument'},{label:'Směr'},{label:'Setup'},...(psychOn?[{label:'Psychika',cls:'c-num',}]:[]),{label:'Výsledek',cls:'c-res'},{label:'R',cls:'c-num'}];
+ // Komentář jen když ho ukazuje i karta obchodu (Přizpůsobení → karta Komentáře).
+ const commentOn=tradeCardShown('comments');
+ const cols=[{label:'',cls:'c-sel'},{label:'Vstup',cls:'c-time'},{label:'Výstup',cls:'c-time'},{label:'Instrument'},{label:'Směr'},{label:'Setup'},...(psychOn?[{label:'Psychika',cls:'c-num',}]:[]),{label:'Výsledek',cls:'c-res'},{label:'R',cls:'c-num'},...(commentOn?[{label:'Komentář',cls:'c-comment'}]:[])];
  const rows=[];
  for(const g of groups){
   const items=[...g.trades.map(t=>({t,setup:false})),...(g.setups||[]).map(t=>({t,setup:true}))]
@@ -5900,7 +5910,8 @@ function futuresCompactHTML(groups){
     sm?`<span class="pill side-pill ${sm.cls}">${sm.label}</span>`:'—',
     setupLabel,
     ...(psychOn?[psych]:[]),
-    res,r]});
+    res,r,
+    ...(commentOn?[compactCommentCell(t.comment)]:[])]});
   }
  }
  if(!rows.length)return '<div class="card sub">Zatím zde nejsou žádné obchody.</div>';

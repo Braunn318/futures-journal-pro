@@ -300,7 +300,7 @@ function renderSwingTrades(){
 // Kompaktní Deník swing deníku (přepínač v liště, compactTableHTML v index.html): řádek = obchod,
 // výraznější linka mezi kalendářními měsíci (podle otevření). Psychiku swing nemá → „—“.
 function swingCompactHTML(rows){
- const cols=[{label:'',cls:'c-sel'},{label:'Vstup',cls:'c-time'},{label:'Výstup',cls:'c-time'},{label:'Instrument'},{label:'Směr'},{label:'Setup'},{label:'Psychika',cls:'c-num'},{label:'Výsledek',cls:'c-res'},{label:'R',cls:'c-num'}];
+ const cols=[{label:'',cls:'c-sel'},{label:'Vstup',cls:'c-time'},{label:'Výstup',cls:'c-time'},{label:'Instrument'},{label:'Směr'},{label:'Setup'},{label:'Psychika',cls:'c-num'},{label:'Výsledek',cls:'c-res'},{label:'R',cls:'c-num'},{label:'Komentář',cls:'c-comment'}];
  return compactTableHTML(cols,rows.map(t=>{
   const d=swingDerivedOf(t),setup=t.recordType==='SETUP_ONLY';
   const missing=FJSwing.swingMissing(t);
@@ -317,7 +317,8 @@ function swingCompactHTML(rows){
    t.swingSetup?esc(t.swingSetup):'—',
    '—',
    res,
-   d.rPrice!=null?`<b class="${signCls(d.rPrice)}">${Number(d.rPrice).toFixed(2)}</b>`:'—']};
+   d.rPrice!=null?`<b class="${signCls(d.rPrice)}">${Number(d.rPrice).toFixed(2)}</b>`:'—',
+   compactCommentCell(t.comment)]};
  }));
 }
 // Zaškrtávátka seznamu (Deník, Pozice, Příkazy): výběr, „Vybrat vše“ (jen zobrazené řádky)
